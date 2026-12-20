@@ -16,7 +16,7 @@ export class Stamina {
   private needsRelease = false;
 
   /** `tiredScale` lets an easier difficulty shorten the rest. */
-  constructor(private readonly tiredScale = 1) {}
+  constructor(public tiredScale = 1) {}
 
   update(dt: number, dashHeld: boolean, moving: boolean): void {
     if (!dashHeld) this.needsRelease = false;

@@ -34,10 +34,42 @@ const PALETTE: Record<Palette, string> = {
   cream: "#efe0c2",
 };
 
+/** A practice post that wobbles when it is bopped. */
+export class Post implements Target {
+  readonly active = true;
+  private wobble = 0;
+  private time = 0;
+  private axisX = 0;
+  private axisZ = 1;
+
+  constructor(readonly x: number, readonly z: number, readonly focus: Vector3, private readonly root: TransformNode) {}
+
+  bop(fromX: number, fromZ: number, strength: number): void {
+    const d = Math.max(0.01, Math.hypot(this.x - fromX, this.z - fromZ));
+    const cos = Math.cos(this.root.rotation.y);
+    const sin = Math.sin(this.root.rotation.y);
+    const dx = (this.x - fromX) / d;
+    const dz = (this.z - fromZ) / d;
+    // Push direction in the post's own frame.
+    this.axisX = dx * cos - dz * sin;
+    this.axisZ = dx * sin + dz * cos;
+    this.wobble = strength;
+    this.time = 0;
+  }
+
+  draw(dt: number): void {
+    this.time += dt;
+    this.wobble *= Math.exp(-3.2 * dt);
+    const swing = Math.sin(this.time * 17) * this.wobble;
+    this.root.rotation.x = this.axisZ * swing;
+    this.root.rotation.z = -this.axisX * swing;
+  }
+}
+
 export interface Level {
   def: LevelDef;
   movers: Mover[];
-  targets: Target[];
+  posts: Post[];
   casters: AbstractMesh[];
   groundAt(x: number, z: number): number;
 }
@@ -87,11 +119,11 @@ export function buildLevel(scene: Scene, def: LevelDef): Level {
   }
 
   const movers = def.movers.map((m) => new Mover(m, makeBox(m), scene));
-  const targets = def.posts.map((p) => buildPost(scene, p.x, groundAt(p.x, p.z), p.z, casters));
+  const posts = def.posts.map((p) => buildPost(scene, p.x, groundAt(p.x, p.z), p.z, casters));
   for (const t of def.trees) buildTree(scene, t.x, groundAt(t.x, t.z), t.z, t.scale, casters);
   scatterFlowers(scene, def, groundAt);
 
-  return { def, movers, targets, casters, groundAt };
+  return { def, movers, posts, casters, groundAt };
 }
 
 function buildGround(scene: Scene, def: LevelDef, groundAt: (x: number, z: number) => number): void {
@@ -169,7 +201,7 @@ function buildSky(scene: Scene): void {
 }
 
 /** A straw-stuffed practice post with a hopeful face. */
-function buildPost(scene: Scene, x: number, y: number, z: number, casters: AbstractMesh[]): Target {
+function buildPost(scene: Scene, x: number, y: number, z: number, casters: AbstractMesh[]): Post {
   const root = new TransformNode("post", scene);
   root.position.set(x, y, z);
   root.rotation.y = Math.atan2(-x, -14 - z); // Face the start.
@@ -197,7 +229,7 @@ function buildPost(scene: Scene, x: number, y: number, z: number, casters: Abstr
     body,
     new PhysicsShapeCylinder(new Vector3(0, -0.8, 0), new Vector3(0, 0.8, 0), 0.45, scene),
   );
-  return { x, z, focus: new Vector3(x, y + 1.15, z) };
+  return new Post(x, z, new Vector3(x, y + 1.15, z), root);
 }
 
 function buildTree(

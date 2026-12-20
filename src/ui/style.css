@@ -15,8 +15,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #fdebd0; }
 [hidden] { display: none !important; }
 
 .hints {
-  position: absolute; left: 1rem; bottom: 1rem; margin: 0; padding: 0.7rem 1rem;
-  display: grid; grid-template-columns: auto auto; gap: 0.3rem 0.8rem;
+  position: absolute; left: 1rem; bottom: 1rem; margin: 0; padding: 0.6rem 0.9rem;
+  display: grid; grid-template-columns: auto auto; gap: 0.15rem 0.8rem; font-size: 0.85rem;
   background: rgb(255 246 228 / 0.9); border-radius: 1rem;
 }
 .hints dt { font-weight: 800; }
@@ -56,4 +56,29 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #fdebd0; }
 .row input[type="range"] { width: 11rem; accent-color: var(--teal); }
 .settings { margin-bottom: 1.1rem; }
 
-@media (prefers-reduced-motion: reduce) { .fade, .ring { transition: none; } }
+.stats { position: absolute; left: 1rem; top: 0.8rem; display: grid; gap: 0.35rem; }
+.health { display: flex; gap: 0.25rem; }
+.health svg { width: 34px; height: 40px; }
+.health path { fill: rgb(255 246 228 / 0.35); stroke: var(--ink); stroke-width: 3; stroke-dasharray: 4 3; }
+.health circle { fill: var(--ink); opacity: 0.4; }
+.health .full path { fill: #ff9d6e; stroke-dasharray: none; }
+.health .full circle { opacity: 1; }
+.counts { display: flex; gap: 0.5rem; }
+.count { display: flex; align-items: center; gap: 0.35rem; background: rgb(255 246 228 / 0.9); border-radius: 999px; padding: 0.15rem 0.8rem 0.15rem 0.35rem; font-weight: 800; font-size: 1.15rem; }
+.count svg { width: 32px; height: 30px; }
+
+.toast { position: absolute; left: 50%; top: 1rem; width: max-content; max-width: min(30rem, 46vw); transform: translate(-50%, -8rem); background: var(--plum); color: #fff; font-size: 1.15rem; font-weight: 700; line-height: 1.35; text-align: center; padding: 0.7rem 1.3rem; border-radius: 1.2rem; transition: transform 0.3s; }
+.toast.on { transform: translate(-50%, 0); }
+
+.bubble { position: absolute; left: 0; top: 0; max-width: 15rem; background: #fff; border: 3px solid var(--ink); border-radius: 1.1rem; padding: 0.45rem 0.9rem; font-weight: 700; text-align: center; line-height: 1.25; }
+.bubble.mark { background: none; border: 0; padding: 0; font-size: 2.9rem; font-weight: 900; line-height: 1; color: #fff; -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; }
+
+.difficulty { border: 0; margin: 0 0 0.6rem; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.difficulty legend { font-weight: 800; padding: 0 0 0.5rem; }
+.choice { display: flex; gap: 0.6rem; align-items: center; padding: 0.7rem 0.8rem; border: 3px solid #d9c6b4; border-radius: 1rem; cursor: pointer; }
+.choice:has(:checked) { border-color: var(--teal); background: #e4f4ee; }
+.choice input { width: 1.3rem; height: 1.3rem; accent-color: var(--teal); flex: none; }
+.choice strong, .choice small { display: block; }
+.choice small { font-size: 0.85rem; line-height: 1.3; }
+
+@media (prefers-reduced-motion: reduce) { .toast, .fade, .ring { transition: none; } }

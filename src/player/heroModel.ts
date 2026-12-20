@@ -47,6 +47,8 @@ export class HeroModel {
   readonly poncho: TransformNode;
   readonly arms: [Limb, Limb];
   readonly legs: [Limb, Limb];
+  /** The bedroll, worn on the back or held in the paws. */
+  readonly bedroll: TransformNode;
   readonly tail: TransformNode[] = [];
   readonly meshes: Mesh[] = [];
   static readonly HIP_HEIGHT = 0.76;
@@ -75,7 +77,9 @@ export class HeroModel {
     this.arms = [this.buildArm(-1), this.buildArm(1)];
     this.legs = [this.buildLeg(-1), this.buildLeg(1)];
     this.buildTail();
+    this.bedroll = this.node("bedroll", this.chest, 0, 0, 0);
     this.buildBedroll();
+    this.wearBedroll();
   }
 
   private node(name: string, parent: TransformNode, x: number, y: number, z: number): TransformNode {
@@ -278,9 +282,29 @@ export class HeroModel {
     }
   }
 
+  private placeBedroll(parent: TransformNode, at: [number, number, number], turn: [number, number, number], size: number): void {
+    this.bedroll.parent = parent;
+    this.bedroll.position.set(...at);
+    this.bedroll.rotation.set(...turn);
+    this.bedroll.scaling.setAll(size);
+  }
+
+  wearBedroll(): void {
+    this.placeBedroll(this.chest, [0, 0.2, -0.235], [0, 0, 0.32], 1);
+  }
+
+  /** Gripped by one end in the right paw, like a big soft bat. */
+  swingBedroll(): void {
+    this.placeBedroll(this.arms[1].lower, [0, -0.28, 0.33], [0, Math.PI / 2, 0], 1.45);
+  }
+
+  /** Held across the body in both paws. */
+  blockBedroll(): void {
+    this.placeBedroll(this.chest, [0, 0.2, 0.43], [0, 0, 0.12], 1.5);
+  }
+
   private buildBedroll(): void {
-    const holder = this.node("bedroll", this.chest, 0, 0.2, -0.235);
-    holder.rotation.z = 0.32;
+    const holder = this.bedroll;
     const roll = CreateCylinder("rollMesh", { height: 0.5, diameter: 0.17, tessellation: 20 }, this.scene);
     this.add(roll, holder, "#e7d3ae").rotation.z = Math.PI / 2;
     for (const x of [-0.14, 0.14]) {

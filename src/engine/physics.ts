@@ -11,6 +11,7 @@ import type { Scene } from "@babylonjs/core/scene";
 
 export const LAYER_WORLD = 1;
 export const LAYER_HERO = 2;
+export const LAYER_BALL = 4;
 
 export interface RayHit {
   point: Vector3;

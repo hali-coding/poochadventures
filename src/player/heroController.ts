@@ -2,8 +2,9 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { CharacterSupportedState } from "@babylonjs/core/Physics/v2/characterController";
 import type { Scene } from "@babylonjs/core/scene";
 import type { Physics } from "../engine/physics";
+import { Combo } from "../rules/combo";
 import { JumpTimer } from "../rules/jumpTimer";
-import { approach, approachAngle, damp } from "../rules/math";
+import { approach, approachAngle, damp, wrapAngle } from "../rules/math";
 import { Stamina } from "../rules/stamina";
 import { TUNING } from "../rules/tuning";
 import type { Mover } from "../world/mover";
@@ -19,9 +20,13 @@ export interface Intent {
   rollPressed: boolean;
   /** When locked on, the spot the hero keeps facing. */
   faceTarget: { x: number; z: number } | null;
+  bopPressed: boolean;
+  blockHeld: boolean;
+  /** Direction to face while aiming a throw, or null. */
+  aimYaw: number | null;
 }
 
-export type HeroEvent = "jump" | "land" | "roll" | "dash" | "tired" | "fell";
+export type HeroEvent = "jump" | "land" | "roll" | "dash" | "tired" | "fell" | "swing";
 
 const DOWN = new Vector3(0, -1, 0);
 const HALF = TUNING.body.height / 2;
@@ -29,6 +34,11 @@ const KEEP = 0.05;
 
 export class HeroController {
   readonly stamina = new Stamina();
+  readonly combo = new Combo();
+  blocking = false;
+  napping = false;
+  /** Seconds left of being knocked off balance. */
+  staggered = 0;
   readonly velocity = new Vector3();
   /** Feet position now and one step ago, for smooth drawing in between. */
   readonly feet = new Vector3();
@@ -87,6 +97,9 @@ export class HeroController {
     this.yaw = this.previousYaw = yaw;
     this.mover = null;
     this.rollTime = null;
+    this.combo.cancel();
+    this.blocking = false;
+    this.staggered = 0;
     this.stepOffset.setAll(0);
     this.jumping = false;
     this.jumps.reset();
@@ -99,7 +112,40 @@ export class HeroController {
     this.placeAt(this.safeFeet, this.safeYaw);
   }
 
-  update(dt: number, intent: Intent): void {
+  /** Knocked back by something at the given spot. */
+  stagger(fromX: number, fromZ: number, force: number): void {
+    const dx = this.feet.x - fromX;
+    const dz = this.feet.z - fromZ;
+    const d = Math.max(0.01, Math.hypot(dx, dz));
+    this.velocity.x = (dx / d) * force;
+    this.velocity.z = (dz / d) * force;
+    this.staggered = TUNING.hurt.stagger;
+    this.rollTime = null;
+    this.combo.cancel();
+    const before = this.stamina.state;
+    this.stamina.endDash();
+    this.reportStamina(before);
+  }
+
+  /** Turns at once, to help a swing connect. */
+  faceNow(yaw: number): void {
+    this.yaw = yaw;
+  }
+
+  /** Whether a spot is in front of the hero, within `arc` radians either side. */
+  isFacing(x: number, z: number, arc: number): boolean {
+    return Math.abs(wrapAngle(Math.atan2(x - this.feet.x, z - this.feet.z) - this.yaw)) <= arc;
+  }
+
+  update(dt: number, wanted: Intent): void {
+    this.staggered = Math.max(0, this.staggered - dt);
+    const helpless = this.napping || this.staggered > 0;
+    const intent: Intent = helpless
+      ? {
+          ...wanted, x: 0, z: 0, dashHeld: false, jumpPressed: false, rollPressed: false,
+          bopPressed: false, blockHeld: false, aimYaw: null, faceTarget: null,
+        }
+      : wanted;
     this.previousFeet.copyFrom(this.feet);
     this.previousYaw = this.yaw;
 
@@ -127,13 +173,14 @@ export class HeroController {
     const wantZ = intent.z;
     const want = Math.min(1, Math.hypot(wantX, wantZ));
 
-    this.updateStamina(dt, intent.dashHeld, want > 0.2);
+    this.updateStamina(dt, intent.dashHeld && !intent.blockHeld && intent.aimYaw === null, want > 0.2);
     this.updateRoll(dt, intent, want);
-    this.steer(dt, wantX, wantZ, want);
+    this.updateCombat(dt, intent);
+    this.steer(dt, wantX, wantZ, want, intent.aimYaw !== null);
     this.turn(dt, intent, want);
 
     this.jumps.update(dt, intent.jumpPressed, this.grounded);
-    const jumped = this.jumps.tryJump();
+    const jumped = this.combo.stage === null && this.jumps.tryJump();
     if (jumped) {
       this.velocity.y = Math.sqrt(2 * TUNING.jump.gravityUp * TUNING.jump.height);
       this.grounded = false;
@@ -202,8 +249,30 @@ export class HeroController {
     }
   }
 
-  private steer(dt: number, wantX: number, wantZ: number, want: number): void {
+  private updateCombat(dt: number, intent: Intent): void {
+    if (this.rolling) this.combo.cancel();
+    if (this.combo.update(dt, intent.bopPressed && !this.rolling)) {
+      const before = this.stamina.state;
+      this.stamina.endDash();
+      this.reportStamina(before);
+      this.events.push("swing");
+    }
+    this.blocking = intent.blockHeld && this.grounded && !this.rolling && this.combo.stage === null;
+  }
+
+  private steer(dt: number, wantX: number, wantZ: number, want: number, aiming: boolean): void {
     const m = TUNING.move;
+    if (this.staggered > 0 || this.napping) {
+      const keep = Math.exp(-(this.grounded ? 6 : 1) * dt);
+      this.velocity.x *= keep;
+      this.velocity.z *= keep;
+      return;
+    }
+    if (this.combo.stage !== null && this.grounded) {
+      this.velocity.x = Math.sin(this.yaw) * this.combo.lunge;
+      this.velocity.z = Math.cos(this.yaw) * this.combo.lunge;
+      return;
+    }
     if (this.rolling) {
       this.velocity.x = this.rollX * TUNING.roll.speed;
       this.velocity.z = this.rollZ * TUNING.roll.speed;
@@ -212,6 +281,8 @@ export class HeroController {
     let top: number = m.runSpeed;
     if (this.stamina.state === "dashing") top = m.dashSpeed;
     if (this.stamina.state === "tired") top = this.grounded ? m.tiredSpeed : m.tiredAirSpeed;
+
+    if (this.blocking || aiming) top = Math.min(top, TUNING.block.speed);
 
     const dx = wantX * top - this.velocity.x;
     const dz = wantZ * top - this.velocity.z;
@@ -225,13 +296,16 @@ export class HeroController {
 
   private turn(dt: number, intent: Intent, want: number): void {
     const step = TUNING.move.turnSpeed * dt;
-    if (this.rolling) {
+    if (this.napping || this.staggered > 0 || this.combo.stage !== null) return;
+    if (intent.aimYaw !== null) {
+      this.yaw = approachAngle(this.yaw, intent.aimYaw, step * 1.5);
+    } else if (this.rolling) {
       this.yaw = approachAngle(this.yaw, Math.atan2(this.rollX, this.rollZ), step * 2);
     } else if (intent.faceTarget && this.stamina.state !== "dashing") {
       const dx = intent.faceTarget.x - this.feet.x;
       const dz = intent.faceTarget.z - this.feet.z;
       this.yaw = approachAngle(this.yaw, Math.atan2(dx, dz), step);
-    } else if (want > 0.05) {
+    } else if (want > 0.05 && !this.blocking) {
       this.yaw = approachAngle(this.yaw, Math.atan2(intent.x, intent.z), this.grounded ? step : step * 0.6);
     }
   }

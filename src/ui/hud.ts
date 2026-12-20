@@ -1,4 +1,5 @@
 import type { Device } from "../input/input";
+import type { Difficulty } from "../rules/difficulty";
 import type { Settings } from "../rules/settings";
 import type { StaminaState } from "../rules/stamina";
 
@@ -13,6 +14,9 @@ const HINTS: Record<Device, [string, string][]> = {
     ["Mouse / arrows", "Look"],
     ["Space", "Jump"],
     ["Hold Shift", "Dash"],
+    ["Click / F", "Bop"],
+    ["Right click / V", "Block"],
+    ["E (hold to aim)", "Throw ball"],
     ["C", "Roll"],
     ["Q", "Lock on"],
     ["Z / X", "Change target"],
@@ -25,13 +29,28 @@ const HINTS: Record<Device, [string, string][]> = {
     ["Right stick", "Look"],
     ["Bottom button", "Jump"],
     ["Right trigger", "Dash"],
+    ["Left button", "Bop"],
+    ["Right bumper", "Block"],
+    ["Left bumper (hold)", "Throw ball"],
     ["Right button", "Roll"],
     ["Left trigger", "Lock on"],
-    ["Bumpers", "Change target"],
+    ["Flick right stick", "Change target"],
     ["Press right stick", "Camera behind"],
     ["Start", "Pause"],
   ],
 };
+
+/** Dog-tag shape: full ones are solid, empty ones are only an outline. */
+const PIP = `<svg viewBox="0 0 34 40" aria-hidden="true"><path d="M17 3c8 0 13 4 13 11v13c0 6-5 10-13 10S4 33 4 27V14C4 7 9 3 17 3z"/><circle cx="17" cy="11" r="3"/></svg>`;
+const BALL = `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" fill="#d6e64c"/><path d="M9 8c7 7 7 17 0 24M31 8c-7 7-7 17 0 24" fill="none" stroke="#fffbe8" stroke-width="3"/><circle cx="20" cy="20" r="16" fill="none" stroke="#3a2438" stroke-width="3"/></svg>`;
+const TREAT = `<svg viewBox="0 0 48 40" aria-hidden="true"><path d="M12 15a6 6 0 1 0-4 5 6 6 0 1 0 4 5h24a6 6 0 1 0 4-5 6 6 0 1 0-4-5z" fill="#e2a35a" stroke="#3a2438" stroke-width="3" stroke-linejoin="round"/></svg>`;
+
+export interface Bubble {
+  text: string;
+  /** Short marks such as "!" are drawn bigger. */
+  mark: boolean;
+  at: ScreenPoint;
+}
 
 const RING_LENGTH = 2 * Math.PI * 23;
 
@@ -62,6 +81,16 @@ export class Hud {
   private readonly marker = el("div", "marker");
   private readonly fps = el("div", "fps");
   private readonly fade = el("div", "fade");
+  private readonly stats = el("div", "stats");
+  private readonly health = el("div", "health");
+  private readonly ballCount = el("span");
+  private readonly treatCount = el("span");
+  private readonly toastBox = el("div", "toast");
+  private toastTimer = 0;
+  private readonly bubbles: HTMLDivElement[] = [];
+  private readonly bubbleLayer = el("div");
+  private readonly more = el("div");
+  private lastStats = "";
   private readonly panelWrap = el("div", "panel-wrap");
   private readonly title = el("h1");
   private readonly message = el("p");
@@ -81,14 +110,55 @@ export class Hud {
     this.marker.hidden = true;
     this.fps.hidden = true;
 
+    this.health.setAttribute("role", "img");
+    const counts = el("div", "counts");
+    for (const [icon, count] of [[BALL, this.ballCount], [TREAT, this.treatCount]] as const) {
+      const item = el("div", "count");
+      item.innerHTML = icon;
+      item.append(count);
+      counts.append(item);
+    }
+    this.stats.append(this.health, counts);
+    this.toastBox.setAttribute("role", "status");
+
+    this.buildDifficulty(settings);
     this.buildSettings(settings);
+    this.form.append(this.more);
     const panel = el("div", "panel");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
     panel.append(this.title, this.message, this.form, this.play);
     this.panelWrap.append(panel);
     this.play.addEventListener("click", () => this.onPlay());
-    root.append(this.hints, this.ring, this.marker, this.fps, this.fade, this.panelWrap);
+    root.append(
+      this.hints, this.stats, this.ring, this.marker, this.bubbleLayer, this.toastBox, this.fps, this.fade, this.panelWrap,
+    );
+  }
+
+  private buildDifficulty(settings: Settings): void {
+    const group = el("fieldset", "difficulty");
+    group.append(el("legend", "", "How would you like to play?"));
+    const choices: [Difficulty, string, string][] = [
+      ["relaxed", "Relaxed", "More health, slower Grabbits"],
+      ["adventurous", "Adventurous", "Less health, quicker Grabbits"],
+    ];
+    for (const [value, name, note] of choices) {
+      const label = el("label", "choice");
+      const radio = el("input");
+      radio.type = "radio";
+      radio.name = "difficulty";
+      radio.value = value;
+      radio.checked = settings.difficulty === value;
+      radio.addEventListener("change", () => {
+        settings.difficulty = value;
+        this.onSettings();
+      });
+      const text = el("span");
+      text.append(el("strong", "", name), el("small", "", note));
+      label.append(radio, text);
+      group.append(label);
+    }
+    this.form.append(group);
   }
 
   private buildSettings(settings: Settings): void {
@@ -103,7 +173,7 @@ export class Hud {
         this.onSettings();
       });
       row.append(box);
-      this.form.append(row);
+      this.more.append(row);
     }
     const row = el("label", "row", "Camera speed");
     const slider = el("input");
@@ -117,18 +187,19 @@ export class Hud {
       this.onSettings();
     });
     row.append(slider);
-    this.form.append(row);
+    this.more.append(row);
   }
 
   showLoading(): void {
     this.panel("Pooch Adventures", "Getting the paddock ready…", "Loading…", false);
     this.play.disabled = true;
+    this.form.hidden = true;
   }
 
   showStart(): void {
     this.panel(
       "Pooch Adventures",
-      "Meet Tumble, the fastest greyhound in the hills. Explore the practice paddock and try out every move. Big dashes need a little rest!",
+      "Meet Tumble, the fastest greyhound in the hills. Some greedy Grabbits have moved into the paddock. Bop the bad mood out of them, or throw a tennis ball and slip past!",
       "Play",
       false,
     );
@@ -140,6 +211,7 @@ export class Hud {
 
   showProblem(text: string): void {
     this.panel("Oh no!", text, "Try again", false);
+    this.form.hidden = true;
     this.play.onclick = () => location.reload();
   }
 
@@ -148,7 +220,8 @@ export class Hud {
     this.message.textContent = message;
     this.play.textContent = button;
     this.play.disabled = false;
-    this.form.hidden = !settings;
+    this.form.hidden = false;
+    this.more.hidden = !settings;
     this.panelWrap.hidden = false;
     this.play.focus();
   }
@@ -181,6 +254,41 @@ export class Hud {
   setMarker(at: ScreenPoint | null): void {
     this.marker.hidden = at === null;
     if (at) this.marker.style.transform = `translate(${at.x - 32}px, ${at.y - 32}px)`;
+  }
+
+  setStats(health: number, max: number, balls: number, carry: number, treats: number): void {
+    const key = [health, max, balls, carry, treats].join();
+    if (key === this.lastStats) return;
+    this.lastStats = key;
+    if (this.health.childElementCount !== max) this.health.innerHTML = PIP.repeat(max);
+    [...this.health.children].forEach((pip, i) => pip.classList.toggle("full", i < health));
+    this.health.setAttribute("aria-label", `Health: ${health} of ${max}`);
+    this.ballCount.textContent = `${balls} / ${carry}`;
+    this.treatCount.textContent = String(treats);
+  }
+
+  /** A short message at the top of the screen. */
+  toast(text: string, seconds = 4.5): void {
+    this.toastBox.textContent = text;
+    this.toastBox.classList.add("on");
+    window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => this.toastBox.classList.remove("on"), seconds * 1000);
+  }
+
+  setBubbles(list: Bubble[]): void {
+    while (this.bubbles.length < list.length) {
+      const bubble = el("div", "bubble");
+      this.bubbles.push(bubble);
+      this.bubbleLayer.append(bubble);
+    }
+    this.bubbles.forEach((bubble, i) => {
+      const b = list[i];
+      bubble.hidden = !b;
+      if (!b) return;
+      if (bubble.textContent !== b.text) bubble.textContent = b.text;
+      bubble.classList.toggle("mark", b.mark);
+      bubble.style.transform = `translate(${b.at.x}px, ${b.at.y}px) translate(-50%, -100%)`;
+    });
   }
 
   setFade(on: boolean): void {

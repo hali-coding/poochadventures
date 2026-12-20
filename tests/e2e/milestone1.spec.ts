@@ -1,44 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
-import type { TestHook } from "../../src/game";
+import { expect, test } from "@playwright/test";
+import { advance, failOnProblems, open, state, teleport } from "./helpers";
 
-declare global {
-  interface Window {
-    __game?: TestHook;
-  }
-}
-
-let problems: string[];
-
-const state = (page: Page) => page.evaluate(() => window.__game!.state());
-const advance = (page: Page, seconds: number) => page.evaluate((s) => window.__game!.advance(s), seconds);
-const teleport = (page: Page, x: number, y: number, z: number, yaw = 0) =>
-  page.evaluate(
-    ([a, b, c, d]) => {
-      window.__game!.teleport(a!, b!, c!, d!);
-      window.__game!.advance(1 / 60); // Lets the game see that no button is held yet.
-    },
-    [x, y, z, yaw],
-  );
-
-/** Opens the game and stops real time, so tests give the same result every run. */
-async function open(page: Page): Promise<void> {
-  await page.goto("/?debug");
-  await page.waitForFunction(() => window.__game?.ready());
-  await page.getByRole("button", { name: "Play" }).click();
-  await page.waitForFunction(() => window.__game!.playing());
-  await page.evaluate(() => window.__game!.freeze());
-}
-
-test.beforeEach(({ page }) => {
-  problems = [];
-  page.on("pageerror", (e) => problems.push(e.message));
-  page.on("console", (m) => {
-    if (m.type() === "error" || m.type() === "warning") problems.push(m.text());
-  });
-});
-test.afterEach(() => {
-  expect(problems.filter((p) => !p.includes("GPU stall"))).toEqual([]);
-});
+failOnProblems();
 
 test("starts, runs smoothly and responds to real key presses", async ({ page }) => {
   await page.goto("/?debug");
@@ -293,14 +256,16 @@ test("the camera never ends up behind a wall", async ({ page }) => {
   }
 });
 
-test("survives two minutes of random play", async ({ page }) => {
+// Two minutes of play in total, as four separate runs side by side.
+for (const start of [42, 1234, 777, 90210])
+test(`survives random play (run ${start})`, async ({ page }) => {
   await open(page);
-  const keys = ["KeyW", "KeyA", "KeyS", "KeyD", "ShiftLeft", "Space", "KeyC", "KeyQ", "ArrowLeft", "ArrowRight"];
-  let seed = 42;
+  const keys = ["KeyW", "KeyA", "KeyS", "KeyD", "ShiftLeft", "Space", "KeyC", "KeyQ", "KeyF", "KeyV", "KeyE", "ArrowLeft", "ArrowRight"];
+  let seed = start;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const down = new Set<string>();
   let stuck = 0;
-  for (let i = 0; i < 480; i++) {
+  for (let i = 0; i < 120; i++) {
     const key = keys[Math.floor(random() * keys.length)]!;
     if (down.delete(key)) await page.keyboard.up(key);
     else {

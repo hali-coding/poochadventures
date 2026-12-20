@@ -39,5 +39,10 @@ export interface LevelDef {
   movers: readonly MoverDef[];
   /** Practice posts that can be locked on to. */
   posts: readonly { x: number; z: number }[];
+  grabbits: readonly { x: number; z: number }[];
+  baskets: readonly { x: number; z: number }[];
+  /** Cosy cushions where the hero wakes up after a nap. */
+  cushions: readonly { x: number; z: number; yaw: number }[];
+  treats: readonly { x: number; z: number }[];
   trees: readonly { x: number; z: number; scale: number }[];
 }

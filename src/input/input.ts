@@ -1,5 +1,6 @@
 export type Action =
-  | "jump" | "dash" | "roll" | "lockOn" | "targetLeft" | "targetRight" | "recenter" | "pause";
+  | "jump" | "dash" | "roll" | "lockOn" | "targetLeft" | "targetRight" | "recenter" | "pause"
+  | "bop" | "block" | "throw";
 
 export type Device = "keyboard" | "gamepad";
 
@@ -14,17 +15,24 @@ const KEYS: Record<string, Action> = {
   KeyX: "targetRight",
   KeyR: "recenter",
   KeyP: "pause",
+  KeyF: "bop",
+  KeyV: "block",
+  KeyE: "throw",
 };
+
+const MOUSE: Record<number, Action> = { 0: "bop", 1: "lockOn", 2: "block" };
 
 /** Button numbers from the browser's standard gamepad layout. */
 const PAD_BUTTONS: Record<number, Action> = {
   0: "jump",
   1: "roll",
-  2: "dash",
+  2: "bop",
   7: "dash",
   6: "lockOn",
-  4: "targetLeft",
-  5: "targetRight",
+  4: "throw",
+  5: "block",
+  14: "targetLeft",
+  15: "targetRight",
   11: "recenter",
   9: "pause",
 };
@@ -52,6 +60,7 @@ export class Input {
   onPointerReleased: () => void = () => {};
 
   private readonly keys = new Set<string>();
+  private readonly mouseHeld = new Set<Action>();
   private readonly pressed = new Set<Action>();
   private padHeld = new Set<Action>();
   private padMove: Stick = { x: 0, y: 0 };
@@ -78,12 +87,19 @@ export class Input {
     window.addEventListener("blur", () => this.clear());
     canvas.addEventListener("pointerdown", (e) => {
       this.device = "keyboard";
-      if (e.button === 1) {
+      const action = MOUSE[e.button];
+      if (action) {
         e.preventDefault();
-        this.pressed.add("lockOn");
+        this.pressed.add(action);
+        this.mouseHeld.add(action);
       }
       this.onAnyPress();
     });
+    window.addEventListener("pointerup", (e) => {
+      const action = MOUSE[e.button];
+      if (action) this.mouseHeld.delete(action);
+    });
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     window.addEventListener("pointermove", (e) => {
       if (document.pointerLockElement !== canvas) return;
       this.mouse.x += e.movementX;
@@ -118,6 +134,7 @@ export class Input {
 
   clear(): void {
     this.keys.clear();
+    this.mouseHeld.clear();
     this.pressed.clear();
     this.dashLatched = false;
     this.mouse = { x: 0, y: 0 };
@@ -168,7 +185,7 @@ export class Input {
   }
 
   held(action: Action): boolean {
-    if (this.padHeld.has(action)) return true;
+    if (this.padHeld.has(action) || this.mouseHeld.has(action)) return true;
     for (const code of this.keys) if (KEYS[code] === action) return true;
     return false;
   }

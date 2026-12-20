@@ -1,0 +1,101 @@
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { CreateCapsule } from "@babylonjs/core/Meshes/Builders/capsuleBuilder";
+import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { Scene } from "@babylonjs/core/scene";
+import { matte } from "../engine/shapes";
+import type { LevelDef } from "../levels/types";
+
+interface Treat {
+  root: TransformNode;
+  velocity: Vector3;
+  age: number;
+  resting: boolean;
+}
+
+/** A chunky biscuit: a bar with four knobs. */
+export function makeTreat(scene: Scene, addCaster?: (mesh: AbstractMesh) => void): TransformNode {
+  const root = new TransformNode("treat", scene);
+  const dough = matte(scene, "#e2a35a", 0.15);
+  const bar = CreateCapsule("treatBar", { radius: 0.075, height: 0.36, tessellation: 12 }, scene);
+  bar.rotation.z = Math.PI / 2;
+  const parts = [bar];
+  for (const [x, y] of [[-0.16, 0.06], [-0.16, -0.06], [0.16, 0.06], [0.16, -0.06]] as const) {
+    const knob = CreateSphere("treatKnob", { diameter: 0.17, segments: 8 }, scene);
+    knob.position.set(x, y, 0);
+    parts.push(knob);
+  }
+  for (const p of parts) {
+    p.material = dough;
+    p.parent = root;
+    addCaster?.(p);
+  }
+  return root;
+}
+
+/** Treats lying about, and ones that pop out of a Grabbit. */
+export class Treats {
+  private readonly items: Treat[] = [];
+  private time = 0;
+
+  constructor(
+    private readonly scene: Scene,
+    def: LevelDef,
+    private readonly groundAt: (x: number, z: number) => number,
+    private readonly addCaster: (mesh: AbstractMesh) => void,
+  ) {
+    for (const t of def.treats) {
+      this.add(new Vector3(t.x, groundAt(t.x, t.z), t.z), Vector3.Zero(), true);
+    }
+  }
+
+  get count(): number {
+    return this.items.length;
+  }
+
+  private add(at: Vector3, velocity: Vector3, resting: boolean): void {
+    const root = makeTreat(this.scene, this.addCaster);
+    root.position.copyFrom(at);
+    if (resting) root.position.y += 0.45;
+    this.items.push({ root, velocity, age: resting ? 9 : 0, resting });
+  }
+
+  /** Pops treats out in a ring. */
+  scatter(at: Vector3, count: number): void {
+    const turn = Math.random() * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      const a = turn + (i / count) * Math.PI * 2;
+      this.add(at.add(new Vector3(0, 0.6, 0)), new Vector3(Math.sin(a) * 2, 6, Math.cos(a) * 2), false);
+    }
+  }
+
+  /** Returns how many treats the hero collected. */
+  update(dt: number, hero: Vector3): number {
+    this.time += dt;
+    let collected = 0;
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const t = this.items[i]!;
+      const p = t.root.position;
+      t.age += dt;
+      if (!t.resting) {
+        t.velocity.y -= 18 * dt;
+        p.addInPlace(t.velocity.scale(dt));
+        const floor = this.groundAt(p.x, p.z) + 0.45;
+        if (t.velocity.y < 0 && p.y <= floor) {
+          p.y = floor;
+          t.resting = true;
+        }
+      }
+      t.root.rotation.y += dt * 2;
+      t.root.rotation.z = Math.sin(this.time * 2 + i) * 0.15;
+      const near = Math.hypot(p.x - hero.x, p.z - hero.z) < 0.95 && Math.abs(p.y - 0.6 - hero.y) < 1.5;
+      if (near && t.age > 0.6) {
+        t.root.dispose();
+        this.items.splice(i, 1);
+        collected++;
+      }
+    }
+    return collected;
+  }
+}

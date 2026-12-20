@@ -1,4 +1,7 @@
+import type { Difficulty } from "./difficulty";
+
 export interface Settings {
+  difficulty: Difficulty;
   dashToggle: boolean;
   invertY: boolean;
   reduceMotion: boolean;
@@ -8,6 +11,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
+  difficulty: "relaxed",
   dashToggle: false,
   invertY: false,
   reduceMotion: false,
@@ -26,6 +30,7 @@ export function parseSettings(json: string | null): Settings {
       const v = raw[key];
       if (typeof v === "boolean") result[key] = v;
     }
+    if (raw.difficulty === "relaxed" || raw.difficulty === "adventurous") result.difficulty = raw.difficulty;
     const speed = raw.cameraSpeed;
     if (typeof speed === "number" && speed >= 0.4 && speed <= 2) result.cameraSpeed = speed;
   } catch {

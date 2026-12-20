@@ -62,5 +62,42 @@ export class Sfx {
     this.tone(990, 990, 0.1, 0.06, "sine", 0.07);
   };
   lockOff = (): void => this.tone(660, 440, 0.1, 0.05);
+  swing = (): void => this.breath(0.14, 0.3, 900);
+  bop = (): void => {
+    this.breath(0.09, 0.7, 320);
+    this.tone(520, 260, 0.13, 0.1, "triangle");
+  };
+  block = (): void => {
+    this.breath(0.1, 0.6, 220);
+    this.tone(180, 240, 0.16, 0.12, "triangle");
+  };
+  hurt = (): void => this.tone(720, 420, 0.2, 0.09, "triangle");
+  treat = (): void => {
+    this.tone(784, 784, 0.08, 0.06);
+    this.tone(1175, 1175, 0.12, 0.06, "sine", 0.06);
+  };
+  ball = (): void => this.tone(420, 700, 0.1, 0.07);
+  throwBall = (): void => this.breath(0.16, 0.3, 1600);
+  bounce = (strength: number): void => this.tone(260, 150, 0.08, 0.03 + 0.09 * strength);
+  empty = (): void => this.tone(240, 200, 0.12, 0.06);
+  notice = (): void => this.tone(500, 900, 0.14, 0.07, "square");
+  love = (): void => {
+    [660, 880, 1100].forEach((f, i) => this.tone(f, f * 1.05, 0.12, 0.05, "sine", i * 0.08));
+  };
+  snatch = (): void => {
+    [620, 780, 620, 780].forEach((f, i) => this.tone(f, f * 0.9, 0.07, 0.05, "square", i * 0.07));
+  };
+  dizzy = (): void => {
+    for (let i = 0; i < 5; i++) this.tone(700 - i * 70, 820 - i * 70, 0.14, 0.05, "sine", i * 0.13);
+  };
+  cheer = (): void => {
+    [523, 587, 784, 698, 1047].forEach((f, i) => this.tone(f, f, 0.2, 0.07, "triangle", i * 0.11));
+  };
+  rest = (): void => {
+    [440, 554, 659].forEach((f, i) => this.tone(f, f, 0.35, 0.06, "sine", i * 0.14));
+  };
+  nap = (): void => {
+    [587, 494, 392, 330].forEach((f, i) => this.tone(f, f * 0.98, 0.4, 0.07, "sine", i * 0.26));
+  };
   oops = (): void => this.tone(560, 130, 0.5, 0.09, "triangle");
 }

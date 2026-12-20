@@ -14,6 +14,8 @@ export interface CameraView {
   velocity: Vector3;
   dashing: boolean;
   target: Target | null;
+  /** Someone close by worth keeping in view, when not locked on. */
+  nearby: { x: number; z: number } | null;
   look: Stick;
   reduceMotion: boolean;
 }
@@ -82,6 +84,13 @@ export class CameraRig {
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   }
 
+  /** Rises and slides sideways when the hero is hiding someone close by. */
+  private keepInView(dt: number, v: CameraView, who: { x: number; z: number }): void {
+    const off = wrapAngle(Math.atan2(who.x - v.feet.x, who.z - v.feet.z) - this.yaw);
+    this.pitch = lerp(this.pitch, 0.5, damp(2.2, dt));
+    if (Math.abs(off) < 0.4) this.yaw -= (off >= 0 ? 1 : -1) * (0.4 - Math.abs(off)) * damp(2.2, dt);
+  }
+
   private steer(dt: number, v: CameraView): void {
     const manual = Math.abs(v.look.x) + Math.abs(v.look.y) > 1e-4;
     this.sinceManual = manual ? 0 : this.sinceManual + dt;
@@ -92,8 +101,8 @@ export class CameraRig {
       const dz = v.target.z - v.feet.z;
       // Sit slightly to one side so the hero doesn't hide the target.
       const near = clamp(1 - Math.hypot(dx, dz) / 12, 0, 1);
-      this.yaw = lerpAngle(this.yaw, Math.atan2(dx, dz) + 0.22 * near, damp(6, dt));
-      this.pitch = lerp(this.pitch, 0.26 + 0.14 * near, damp(5, dt));
+      this.yaw = lerpAngle(this.yaw, Math.atan2(dx, dz) + 0.42 * near, damp(6, dt));
+      this.pitch = lerp(this.pitch, 0.28 + 0.2 * near, damp(5, dt));
       return;
     }
 
@@ -111,8 +120,9 @@ export class CameraRig {
         const off = wrapAngle(Math.atan2(v.velocity.x, v.velocity.z) - this.yaw);
         const strength = C.autoFollowSpeed * Math.min(1.3, speed / TUNING.move.runSpeed);
         this.yaw += Math.sin(off) * strength * dt;
-        this.pitch = lerp(this.pitch, C.defaultPitch, damp(0.8, dt));
+        if (!v.nearby) this.pitch = lerp(this.pitch, C.defaultPitch, damp(0.8, dt));
       }
+      if (v.nearby) this.keepInView(dt, v, v.nearby);
     }
     this.pitch = clamp(this.pitch, C.minPitch, C.maxPitch);
     this.yaw = wrapAngle(this.yaw);

@@ -38,6 +38,10 @@ export const arena: LevelDef = {
     // Low crates: hop over or walk round.
     { at: [4, 0, -4], size: [1.2, 1, 1.2], color: "wood", yaw: 0.3 },
     { at: [5.4, 0, -5], size: [1, 0.8, 1], color: "wood", yaw: -0.2 },
+    // Grabbit's nook: a wide walled pocket with a stash of treats at the far end.
+    { at: [23.5, 0, -21.6], size: [13, 1.5, 0.8], color: "sand" },
+    { at: [23.5, 0, -12.4], size: [13, 1.5, 0.8], color: "sand" },
+    { at: [30.4, 0, -17], size: [0.8, 1.5, 10], color: "sand" },
   ],
   movers: [
     { at: [-1, 3.2, 21], size: [3.4, 0.4, 3.4], color: "teal", travel: [0, 0, 5.4], period: 9 },
@@ -48,11 +52,40 @@ export const arena: LevelDef = {
     { x: 4.5, z: 5 },
     { x: -4, z: 6 },
   ],
+  grabbits: [
+    { x: 23, z: -17 },
+    { x: -19, z: 20 },
+  ],
+  baskets: [
+    { x: 4, z: -12.5 },
+    { x: 14, z: -13.5 },
+  ],
+  cushions: [
+    { x: -3.5, z: -16, yaw: 0.5 },
+    { x: 13, z: -20, yaw: 1.2 },
+  ],
+  treats: [
+    { x: 2, z: -9 },
+    { x: 8, z: -13 },
+    { x: 11, z: -16 },
+    { x: 16, z: 14 },
+    { x: 25, z: 3 },
+    { x: -20, z: -20 },
+    { x: -24.7, z: 7.5 },
+    // Grabbit's stash.
+    { x: 28.4, z: -19 },
+    { x: 29, z: -18 },
+    { x: 28.4, z: -17 },
+    { x: 29, z: -16 },
+    { x: 28.4, z: -15 },
+    { x: 27.4, z: -16 },
+    { x: 27.4, z: -18 },
+  ],
   trees: [
     { x: -32, z: -8, scale: 1.2 },
     { x: -29, z: -13, scale: 0.9 },
-    { x: 30, z: -14, scale: 1.1 },
-    { x: 24, z: -20, scale: 1.3 },
+    { x: 35, z: -11, scale: 1.1 },
+    { x: 24, z: -27, scale: 1.3 },
     { x: 33, z: 12, scale: 1 },
     { x: 12, z: 32, scale: 1.2 },
     { x: -16, z: 29, scale: 1 },

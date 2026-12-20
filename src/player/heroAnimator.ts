@@ -14,6 +14,12 @@ export interface HeroMotion {
   /** 0 to 1 through a roll, or null. */
   roll: number | null;
   turnRate: number;
+  /** Which bop is playing and how far through it is, 0 to 1. */
+  swing: { stage: number; progress: number } | null;
+  blocking: boolean;
+  hurt: boolean;
+  napping: boolean;
+  aiming: boolean;
 }
 
 const REST = {
@@ -21,7 +27,7 @@ const REST = {
   armLX: 0, armRX: 0, armOut: 0.16, elbowL: -0.35, elbowR: -0.35,
   legLX: 0, legRX: 0, legOut: 0, kneeL: 0, kneeR: 0,
   earBack: 0, earDrop: 0.35, hatTilt: 0, hatSlip: 0, lid: 0, tongue: 0, jaw: 0,
-  tailUp: -0.55, poncho: 1,
+  tailUp: -0.55, poncho: 1, chestTurn: 0, armROut: 0,
 };
 type Pose = typeof REST;
 const CHANNELS = Object.keys(REST) as (keyof Pose)[];
@@ -54,6 +60,9 @@ export class HeroAnimator {
   private blinkIn = 2;
   private planted = 1;
   private lastVertical = 0;
+  private throwing = 1;
+  private bedroll: "worn" | "swing" | "block" = "worn";
+  private putAway = 0;
   private readonly squash = new Spring(260, 17);
   private readonly flap = new Spring(120, 9);
   private readonly sway = new Spring(90, 8);
@@ -70,6 +79,16 @@ export class HeroAnimator {
     this.hatLift.kick(1.2);
   }
 
+  onThrow(): void {
+    this.throwing = 0;
+  }
+
+  /** A little jolt, for bops that connect and for being knocked. */
+  onJolt(): void {
+    this.squash.kick(-2.2);
+    this.hatLift.kick(1.4);
+  }
+
   onTired(): void {
     this.hatLift.kick(1.6);
   }
@@ -80,15 +99,24 @@ export class HeroAnimator {
     const dashing = m.stamina === "dashing";
     const tired = m.stamina === "tired";
 
-    if (m.roll !== null) this.poseRoll(goal);
+    this.throwing = Math.min(1, this.throwing + dt / 0.32);
+    this.holdBedroll(dt, m);
+
+    if (m.napping) this.poseNap(goal);
+    else if (m.hurt) this.poseHurt(goal);
+    else if (m.roll !== null) this.poseRoll(goal);
     else if (!m.grounded) this.poseAir(goal, m, dashing);
     else if (m.speed > 0.4) this.poseMove(goal, m, dt, dashing, tired);
     else this.poseIdle(goal, tired);
 
-    if (tired && m.roll === null) this.addTired(goal);
+    const busy = m.napping || m.hurt || m.roll !== null;
+    if (tired && !busy) this.addTired(goal);
+    if (!busy && m.swing) this.addSwing(goal, m.swing.stage, m.swing.progress);
+    else if (!busy && m.blocking) this.addBlock(goal);
+    else if (!busy && (m.aiming || this.throwing < 1)) this.addThrow(goal);
     goal.tilt += clamp(-m.turnRate * 0.035 * Math.min(1.6, m.speed / TUNING.move.runSpeed), -0.3, 0.3);
 
-    const blend = damp(m.roll !== null ? 30 : 20, dt);
+    const blend = damp(m.swing || this.throwing < 1 ? 42 : m.roll !== null ? 30 : m.napping ? 7 : 20, dt);
     for (const k of CHANNELS) this.pose[k] = lerp(this.pose[k], goal[k], blend);
 
     const jolt = m.vertical - this.lastVertical;
@@ -184,6 +212,101 @@ export class HeroAnimator {
     g.poncho = 0.92;
   }
 
+  private holdBedroll(dt: number, m: HeroMotion): void {
+    const wanted = m.blocking ? "block" : m.swing ? "swing" : "worn";
+    // Keep hold of it for a moment after a bop before slinging it on again.
+    this.putAway = m.swing ? 0.5 : this.putAway - dt;
+    if (wanted === "worn" && this.bedroll === "swing" && this.putAway > 0 && m.roll === null) return;
+    if (wanted === this.bedroll) return;
+    this.bedroll = wanted;
+    if (wanted === "block") this.model.blockBedroll();
+    else if (wanted === "swing") this.model.swingBedroll();
+    else this.model.wearBedroll();
+  }
+
+  private addSwing(g: Pose, stage: number, t: number): void {
+    const go = smoothstep(0.12, 0.55, t);
+    if (stage === 2) {
+      // Big overhead finish.
+      g.armRX = lerp(-2.9, -0.55, go);
+      g.armLX = lerp(-2.6, -0.6, go);
+      g.elbowL = g.elbowR = lerp(-0.7, -0.1, go);
+      g.lean = lerp(-0.18, 0.5, go);
+      g.chest = lerp(-0.1, 0.25, go);
+      g.headPitch = -0.15;
+      g.armROut = 0;
+      g.bob = lerp(0.06, 0, go);
+    } else {
+      // Sideways swipes, right to left and then back again.
+      const from = stage === 0 ? 1 : -1;
+      const side = lerp(from, -from, go);
+      g.armRX = -1.45;
+      g.armROut = side * 0.75;
+      g.elbowR = -0.08;
+      g.chestTurn = side * 0.75;
+      g.armLX = side * 0.6;
+      g.elbowL = -0.8;
+      g.lean = 0.16;
+      g.headTurn = -side * 0.3;
+      g.twist = side * 0.15;
+    }
+    g.earBack = 0.5;
+  }
+
+  private addBlock(g: Pose): void {
+    g.armLX = g.armRX = -1.05;
+    g.elbowL = g.elbowR = -0.45;
+    g.armOut = 0.12;
+    g.lean = 0.12;
+    g.chest = 0.1;
+    g.headPitch = 0.02;
+    g.lid = 0.3;
+    g.kneeL += 0.3;
+    g.kneeR += 0.3;
+    g.legOut += 0.12;
+  }
+
+  private addThrow(g: Pose): void {
+    const go = this.throwing < 1 ? smoothstep(0, 0.6, this.throwing) : 0;
+    g.armRX = lerp(-2.7, -0.5, go);
+    g.elbowR = lerp(-1.2, -0.1, go);
+    g.armLX = lerp(-1.2, 0.3, go);
+    g.elbowL = -0.15;
+    g.chestTurn = lerp(0.35, -0.4, go);
+    g.lean += lerp(-0.1, 0.25, go);
+  }
+
+  private poseHurt(g: Pose): void {
+    g.lean = -0.4;
+    g.headPitch = -0.2;
+    g.armOut = 1.3;
+    g.armLX = g.armRX = -0.5;
+    g.legLX = -0.55;
+    g.legRX = -0.2;
+    g.kneeL = 0.5;
+    g.lid = 0.9;
+    g.earDrop = -0.6;
+    g.jaw = 0.25;
+  }
+
+  /** Curled up on one side with the hat over the eyes. */
+  private poseNap(g: Pose): void {
+    const breath = Math.sin(this.time * 2);
+    g.tilt = 1.42;
+    g.bob = 0.2 - HeroModel.HIP_HEIGHT;
+    g.chest = 0.45 + breath * 0.03;
+    g.headPitch = 0.35;
+    g.legLX = -1.25;
+    g.legRX = -1.05;
+    g.kneeL = g.kneeR = 1.5;
+    g.armLX = g.armRX = -1.2;
+    g.elbowL = g.elbowR = -1.3;
+    g.lid = 1;
+    g.earDrop = 0.7;
+    g.hatTilt = 0.35;
+    g.tailUp = -0.2;
+  }
+
   private addTired(g: Pose): void {
     const pant = Math.sin(this.time * 13);
     g.lean += 0.24;
@@ -210,13 +333,13 @@ export class HeroAnimator {
 
     h.hips.position.y = HeroModel.HIP_HEIGHT + p.bob;
     h.hips.rotation.set(p.lean + (m.roll !== null ? smoothstep(0, 1, m.roll) * Math.PI * 2 : 0), p.twist, p.tilt);
-    h.chest.rotation.set(p.chest, -p.twist * 1.6, 0);
+    h.chest.rotation.set(p.chest, -p.twist * 1.6 + p.chestTurn, 0);
     h.neck.rotation.set(0.16 + p.headPitch * 0.5, p.twist * 0.6 + p.headTurn * 0.4, 0);
     h.head.rotation.set(-0.12 + p.headPitch * 0.6, p.headTurn, -p.tilt * 0.6);
 
     const [armL, armR] = h.arms;
     armL.upper.rotation.set(p.armLX, 0, -p.armOut);
-    armR.upper.rotation.set(p.armRX, 0, p.armOut);
+    armR.upper.rotation.set(p.armRX, p.armROut, p.armOut);
     armL.lower.rotation.x = p.elbowL;
     armR.lower.rotation.x = p.elbowR;
     // Legs cancel most of the body lean so the feet stay under the hero.
@@ -228,7 +351,7 @@ export class HeroAnimator {
     legR.lower.rotation.x = p.kneeR;
 
     // Bent legs are shorter, so lower the hips until the lowest foot touches down.
-    this.planted = lerp(this.planted, m.grounded && m.roll === null ? 1 : 0, damp(16, dt));
+    this.planted = lerp(this.planted, m.grounded && m.roll === null && !m.napping ? 1 : 0, damp(16, dt));
     const reach = (hip: number, knee: number): number =>
       0.03 * Math.cos(p.lean) + 0.33 * Math.cos(p.lean + counter + hip) + 0.4 * Math.cos(p.lean + counter + hip + knee);
     const lowest = Math.max(reach(p.legLX, p.kneeL), reach(p.legRX, p.kneeR));
@@ -255,7 +378,7 @@ export class HeroAnimator {
     h.tongue.setEnabled(p.tongue > 0.05);
     h.jaw.rotation.x = p.jaw;
 
-    const wag = m.grounded && m.speed < 0.4 && m.stamina === "ready" ? Math.sin(this.time * 9) * 0.22 : 0;
+    const wag = !m.napping && m.grounded && m.speed < 0.4 && m.stamina === "ready" ? Math.sin(this.time * 9) * 0.22 : 0;
     for (const [i, joint] of h.tail.entries()) {
       joint.rotation.x = (i === 0 ? p.tailUp : 0.16 - wind * 0.12) + flap * 0.12;
       joint.rotation.y = wag + Math.sin(this.time * 14 - i * 0.9) * 0.1 * wind;
@@ -263,7 +386,7 @@ export class HeroAnimator {
 
     this.blinkIn -= dt;
     if (this.blinkIn < -0.12) this.blinkIn = 1.8 + Math.random() * 3;
-    const closed = Math.max(p.lid, this.blinkIn < 0 ? 1 : 0);
+    const closed = Math.max(Math.min(1, p.lid), this.blinkIn < 0 ? 1 : 0);
     // The lid is a half dome that rolls forward over the eye.
     for (const lid of h.eyelids) lid.rotation.x = lerp(-1.35, 1.15, closed);
   }

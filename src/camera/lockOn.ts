@@ -8,6 +8,8 @@ export interface Target {
   z: number;
   /** The point the camera frames and the marker sits on. */
   focus: Vector3;
+  /** False when it should not be locked on to, such as a new friend. */
+  active: boolean;
 }
 
 export class LockOn {
@@ -21,7 +23,7 @@ export class LockOn {
     if (this.current) {
       this.current = null;
     } else {
-      const visible = this.targets.filter((t) => this.canSee(eye, t));
+      const visible = this.targets.filter((t) => t.active && this.canSee(eye, t));
       this.current = pickTarget(visible, eye, viewYaw, TUNING.lockOn.acquireRange);
       this.hiddenFor = 0;
     }
@@ -32,7 +34,7 @@ export class LockOn {
   cycle(eye: Vector3, direction: 1 | -1): boolean {
     if (!this.current) return false;
     const current = this.current;
-    const visible = this.targets.filter((t) => t === current || this.canSee(eye, t));
+    const visible = this.targets.filter((t) => t === current || (t.active && this.canSee(eye, t)));
     this.current = nextTarget(visible, current, eye, direction, TUNING.lockOn.acquireRange);
     return this.current !== current;
   }
@@ -42,7 +44,7 @@ export class LockOn {
     if (!this.current) return false;
     const tooFar = Math.hypot(this.current.x - eye.x, this.current.z - eye.z) > TUNING.lockOn.releaseRange;
     this.hiddenFor = this.canSee(eye, this.current) ? 0 : this.hiddenFor + dt;
-    if (!tooFar && this.hiddenFor < TUNING.lockOn.hiddenTimeout) return false;
+    if (this.current.active && !tooFar && this.hiddenFor < TUNING.lockOn.hiddenTimeout) return false;
     this.current = null;
     return true;
   }
