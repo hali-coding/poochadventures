@@ -23,7 +23,7 @@ const HINTS: Record<Device, [string, string][]> = {
     ["Q", "Lock on"],
     ["Z / X", "Change target"],
     ["R", "Camera behind"],
-    ["P", "Pause"],
+    ["1 / P", "Pause menu"],
     ["H", "Hide this list"],
   ],
   gamepad: [
@@ -80,6 +80,8 @@ export class Hud {
   onStartOver: () => void = () => {};
 
   private readonly hints = el("dl", "hints");
+  /** Takes the place of the hints while they are hidden. */
+  private readonly help = el("div", "help", "Press H for help");
   private readonly ring = el("div", "ring");
   private readonly level: SVGCircleElement;
   private readonly ringText: SVGTextElement;
@@ -108,6 +110,10 @@ export class Hud {
   private readonly title = el("h1");
   private readonly message = el("p");
   private readonly form = el("div", "settings");
+  /** Opens the current menu again, after "No" to starting over. */
+  private reopen: () => void = () => {};
+  /** Set only while asking whether to start over. */
+  private goBack: (() => void) | null = null;
   private readonly play = el("button");
   private hintDevice: Device | null = null;
 
@@ -138,8 +144,9 @@ export class Hud {
     this.dialogue.hidden = true;
     this.dialogue.setAttribute("role", "status");
     this.dialogue.append(this.speaker, this.speech, this.next);
+    this.help.hidden = true;
     this.startOver.hidden = true;
-    this.startOver.addEventListener("click", () => this.confirmStartOver());
+    this.startOver.addEventListener("click", (e) => this.chooseStartOver(e.detail > 1));
     this.toastBox.setAttribute("role", "status");
 
     this.buildDifficulty(settings);
@@ -148,11 +155,16 @@ export class Hud {
     const panel = el("div", "panel");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
+    // Read out in full whenever the menu changes, because the focus moves to the main button.
+    this.title.id = "panel-title";
+    this.message.id = "panel-message";
+    panel.setAttribute("aria-labelledby", this.title.id);
+    this.play.setAttribute("aria-describedby", `${this.title.id} ${this.message.id}`);
     panel.append(this.title, this.message, this.form, this.play, this.startOver);
     this.panelWrap.append(panel);
-    this.play.addEventListener("click", () => this.onPlay());
+    this.play.addEventListener("click", () => (this.goBack ? this.goBack() : this.onPlay()));
     root.append(
-      this.hints, this.stats, this.ring, this.marker, this.bubbleLayer, this.prompt, this.dialogue, this.toastBox, this.fps, this.fade, this.panelWrap,
+      this.hints, this.help, this.stats, this.ring, this.marker, this.bubbleLayer, this.prompt, this.dialogue, this.toastBox, this.fps, this.fade, this.panelWrap,
     );
   }
 
@@ -220,7 +232,7 @@ export class Hud {
   showStart(saved: boolean): void {
     if (saved) {
       this.panel("Pooch Adventures", "Welcome back! Tumble is ready when you are.", "Continue", false);
-      this.startOver.hidden = false;
+      this.offerStartOver(() => this.showStart(saved));
       return;
     }
     this.panel(
@@ -231,25 +243,63 @@ export class Hud {
     );
   }
 
-  showPause(): void {
+  /** `canRestart` is false in the practice paddock, which has no adventure to restart. */
+  showPause(canRestart: boolean): void {
     this.panel("Paused", "Take your time. Tumble will wait right here.", "Keep playing", true);
+    if (canRestart) this.offerStartOver(() => this.showPause(canRestart));
   }
 
   showEnding(treats: number): void {
     this.panel("You did it!", `The bell rings again, and Tumble found ${treats} treats along the way. Thank you for playing!`, "Keep exploring", false);
     this.form.hidden = true;
+    this.offerStartOver(() => this.showEnding(treats));
   }
 
-  /** Starting over replaces the saved game, so ask first. */
-  private confirmStartOver(): void {
-    if (this.startOver.dataset.sure) {
-      delete this.startOver.dataset.sure;
-      this.onStartOver();
+  private offerStartOver(reopen: () => void): void {
+    this.startOver.hidden = false;
+    this.reopen = reopen;
+  }
+
+  /**
+   * Starting over replaces the saved game, so ask first. The safe answer gets the
+   * focus, and the second half of a double click doesn't count as a yes.
+   */
+  private chooseStartOver(doubleClick: boolean): void {
+    if (this.goBack) {
+      if (!doubleClick) this.onStartOver();
       return;
     }
-    this.startOver.dataset.sure = "yes";
-    this.startOver.textContent = "Yes, replace my saved game";
-    this.message.textContent = "Start again from the beginning? Your saved game will be replaced.";
+    this.panel("Start a new game?", "Tumble will go back to the very beginning. Your treats, your friends and your saved game will be replaced.", "No, keep my game", false);
+    this.form.hidden = true;
+    this.startOver.hidden = false;
+    this.startOver.textContent = "Yes, start again";
+    this.goBack = this.reopen;
+  }
+
+  /** Answers "No" if the menu is asking whether to start over. */
+  cancel(): boolean {
+    if (!this.goBack) return false;
+    this.goBack();
+    return true;
+  }
+
+  /** For gamepads: moves between the two big buttons of a menu. */
+  switchButton(): void {
+    if (this.startOver.hidden) return;
+    (document.activeElement === this.startOver ? this.play : this.startOver).focus();
+  }
+
+  /** For gamepads: presses the chosen button, or the main one if neither is chosen. */
+  pressButton(): void {
+    (document.activeElement === this.startOver ? this.startOver : this.play).click();
+  }
+
+  /** Clears whatever the last game left on the screen. */
+  reset(): void {
+    this.hideDialogue();
+    this.setFade(false);
+    window.clearTimeout(this.toastTimer);
+    this.toastBox.classList.remove("on");
   }
 
   showProblem(text: string): void {
@@ -265,7 +315,7 @@ export class Hud {
     this.play.disabled = false;
     this.startOver.hidden = true;
     this.startOver.textContent = "Start a new game";
-    delete this.startOver.dataset.sure;
+    this.goBack = null;
     this.form.hidden = false;
     this.more.hidden = !settings;
     this.panelWrap.hidden = false;
@@ -279,6 +329,7 @@ export class Hud {
 
   toggleHints(): void {
     this.hints.hidden = !this.hints.hidden;
+    this.help.hidden = !this.hints.hidden;
   }
 
   setDevice(device: Device): void {

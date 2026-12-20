@@ -121,9 +121,15 @@ export interface LevelDef {
   /** Practice posts that can be locked on to. */
   posts: readonly { x: number; z: number }[];
   grabbits: readonly Spot[];
+  /** `lift` is where it blows upwards once it is a friend. */
+  huffmoths?: readonly (Spot & { id: string; lift: Spot })[];
+  /** Each one plugs a gap 3.6 m wide. `aside` is where it goes once it is a friend. */
+  snoozles?: readonly (Spot & { id: string; yaw: number; aside: Spot })[];
+  boss?: Spot & { id: string; yaw: number; aside: Spot; room: { x: readonly [number, number]; z: readonly [number, number] } };
   baskets: readonly Spot[];
   /** Cosy cushions where the hero wakes up after a nap. */
   cushions: readonly (Spot & { yaw: number })[];
+  /** Saved games remember treats, cushions and Grabbits by their place in the list, so only add to the end. */
   treats: readonly Spot[];
   trees: readonly { x: number; z: number; scale: number }[];
 }

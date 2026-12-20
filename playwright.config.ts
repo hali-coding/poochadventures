@@ -5,7 +5,7 @@ export default defineConfig({
   timeout: 25_000,
   // Each test has its own page and its own game clock, so they can share the machine.
   fullyParallel: true,
-  workers: 5,
+  workers: 8,
   reporter: "line",
   use: {
     channel: "chrome",

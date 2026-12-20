@@ -40,6 +40,10 @@ export class HeroController {
   readonly wish = { x: 0, z: 0 };
   /** Set while pushing something heavy: walk exactly like this. */
   pace: { x: number; z: number } | null = null;
+  /** Being blown along, metres per second. Cleared after every step. */
+  readonly wind = { x: 0, z: 0 };
+  /** Upward speed while riding an updraft, or null. Cleared after every step. */
+  lift: number | null = null;
   napping = false;
   /** Seconds left of being knocked off balance. */
   staggered = 0;
@@ -131,6 +135,13 @@ export class HeroController {
     this.reportStamina(before);
   }
 
+  /** Makes the hero tired, as after a dash. */
+  tire(): void {
+    const before = this.stamina.state;
+    this.stamina.tire();
+    this.reportStamina(before);
+  }
+
   /** Turns at once, to help a swing connect. */
   faceNow(yaw: number): void {
     this.yaw = yaw;
@@ -190,8 +201,13 @@ export class HeroController {
     this.turn(dt, intent, want);
 
     this.jumps.update(dt, intent.jumpPressed, this.grounded);
-    const jumped = this.combo.stage === null && this.jumps.tryJump();
-    if (jumped) {
+    const jumped = this.lift === null && this.combo.stage === null && this.jumps.tryJump();
+    if (this.lift !== null && !this.napping) {
+      this.velocity.y = approach(this.velocity.y, this.lift, 50 * dt);
+      this.grounded = false;
+      this.jumping = false;
+      this.jumpLock = 0.1;
+    } else if (jumped) {
       this.velocity.y = Math.sqrt(2 * TUNING.jump.gravityUp * TUNING.jump.height);
       this.grounded = false;
       this.jumping = true;
@@ -211,6 +227,8 @@ export class HeroController {
     this.body.setVelocity(this.velocity);
     this.body.integrate(dt, support, DOWN);
     const result = this.body.getVelocity();
+    // Running into a wall in mid-air must not turn forward speed into height.
+    if (!this.grounded) result.y = Math.min(result.y, this.velocity.y);
     this.velocity.copyFrom(result);
 
     if (this.grounded) {
@@ -221,6 +239,8 @@ export class HeroController {
       this.mover = null;
     }
     this.stepOffset.scaleInPlace(1 - damp(18, dt));
+    this.wind.x = this.wind.z = 0;
+    this.lift = null;
 
     this.syncFeet();
     this.rememberSafeSpot(dt);
@@ -294,8 +314,8 @@ export class HeroController {
 
     if (this.blocking || aiming) top = Math.min(top, TUNING.block.speed);
 
-    const dx = wantX * top - this.velocity.x;
-    const dz = wantZ * top - this.velocity.z;
+    const dx = wantX * top + this.wind.x - this.velocity.x;
+    const dz = wantZ * top + this.wind.z - this.velocity.z;
     const gap = Math.hypot(dx, dz);
     if (gap < 1e-5) return;
     const rate = !this.grounded ? m.airAccel : want > 0.05 ? m.groundAccel : m.groundBrake;

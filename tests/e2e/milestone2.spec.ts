@@ -50,6 +50,21 @@ test("bopping cheers a Grabbit up, and it becomes a friend", async ({ page }) =>
   expect((await state(page)).locked).toBeNull();
 });
 
+test("bopping a Grabbit that is already a friend makes it sad for a moment", async ({ page }) => {
+  await open(page);
+  await bopUntilDizzy(page);
+  await until(page, "it is friendly", (s) => s.grabbits[0]!.state === "friendly");
+  const before = await state(page);
+  const { at } = before.grabbits[0]!;
+  await teleport(page, at[0] - 1.3, at[1] + 0.05, at[2], EAST);
+  await page.keyboard.press("KeyF");
+  await advance(page, 0.45);
+  expect((await state(page)).grabbits[0]!.state).toBe("sad");
+  await expect(page.getByText("But we are friends!")).toBeVisible();
+  const after = await until(page, "it forgives", (s) => s.grabbits[0]!.state === "friendly", 5);
+  expect(after.health).toBe(before.health);
+});
+
 test("a Grabbit snatches treats, and bopping it gets them back", async ({ page }) => {
   await open(page);
   await give(page, 0, 5);

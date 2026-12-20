@@ -49,6 +49,14 @@ export class Stamina {
     this.state = "tired";
   }
 
+  /** Makes the hero tired without a dash: yawns are catching. */
+  tire(): void {
+    if (this.state === "tired") return;
+    this.dashTime = TUNING.dash.maxDuration * 0.5;
+    this.state = "dashing";
+    this.endDash();
+  }
+
   /** Falling or napping clears tiredness. */
   reset(): void {
     this.state = "ready";

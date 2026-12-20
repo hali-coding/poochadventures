@@ -7,13 +7,14 @@ import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
-import type { Target } from "../camera/lockOn";
 import type { Physics } from "../engine/physics";
 import { matte } from "../engine/shapes";
-import { makeBallMesh, type LooseBall, type TennisBalls } from "../items/tennisBalls";
+import { makeBallMesh, type LooseBall } from "../items/tennisBalls";
 import { makeTreat } from "../items/treats";
+import type { DifficultyRules } from "../rules/difficulty";
 import { approachAngle, clamp, damp, lerp, lerpAngle } from "../rules/math";
 import { TUNING } from "../rules/tuning";
+import type { Enemy, EnemyBubble, EnemyWorld } from "./enemy";
 import { GrabbitBrain, type GrabbitEvent } from "./grabbitBrain";
 import { Walker } from "./walker";
 
@@ -24,7 +25,8 @@ const DENIM = "#5477b0";
 const DARK = "#33232e";
 
 /** A round, greedy crab in a bucket hat that is much too small. */
-export class Grabbit implements Target {
+export class Grabbit implements Enemy {
+  readonly bulk = 0;
   readonly brain: GrabbitBrain;
   readonly walker: Walker;
   readonly focus = new Vector3();
@@ -42,6 +44,8 @@ export class Grabbit implements Target {
   private readonly hat: TransformNode;
   private readonly smile: Mesh;
   private readonly frown: Mesh;
+  private tooth!: Mesh;
+  private readonly tears: Mesh[] = [];
   private readonly cheeks: Mesh[] = [];
   private readonly sack: TransformNode;
   private readonly heldBall: Mesh;
@@ -55,6 +59,7 @@ export class Grabbit implements Target {
   constructor(
     private readonly scene: Scene,
     physics: Physics,
+    readonly id: string,
     at: Vector3,
     private readonly addCaster: (mesh: AbstractMesh) => void,
   ) {
@@ -133,6 +138,8 @@ export class Grabbit implements Target {
     this.brows.push(brow);
     this.cheeks.push(this.ball("blush", this.body, [0.15, 0.09, 0.05], "#f9a19a", side * 0.31, 0.02, 0.345));
 
+    this.tears.push(this.ball("tear", this.body, [0.07, 0.1, 0.06], "#8fd0f0", x * 1.35, 0.42, 0.32));
+
     const claw = this.node("claw", this.body, side * 0.46, -0.02, 0.16);
     const arm = CreateCapsule("clawArm", { radius: 0.055, height: 0.3, tessellation: 10 }, this.scene);
     this.add(arm, claw, SHELL_DARK, side * 0.06, 0.02, 0.07).rotation.set(1, 0, side * -0.5);
@@ -158,8 +165,8 @@ export class Grabbit implements Target {
     this.add(arc, this.body, DARK, 0, frown ? 0.0 : 0.09, 0.375);
     arc.rotation.x = frown ? Math.PI / 2 + 0.75 : Math.PI / 2 - 0.75;
     if (frown) {
-      const tooth = this.ball("tooth", this.body, [0.07, 0.09, 0.04], "#fffdf7", 0.05, 0.05, 0.41);
-      tooth.setParent(arc);
+      this.tooth = this.ball("tooth", this.body, [0.07, 0.09, 0.04], "#fffdf7", 0.05, 0.05, 0.41);
+      this.tooth.setParent(arc);
     }
     return arc;
   }
@@ -180,6 +187,15 @@ export class Grabbit implements Target {
   get active(): boolean {
     return !this.brain.cheeredUp;
   }
+  get threatening(): boolean {
+    return this.active && this.brain.state !== "idle";
+  }
+  get state(): string {
+    return this.brain.state;
+  }
+  get position(): Vector3 {
+    return this.walker.position;
+  }
   get x(): number {
     return this.walker.position.x;
   }
@@ -187,9 +203,109 @@ export class Grabbit implements Target {
     return this.walker.position.z;
   }
 
-  update(dt: number, hero: Vector3, heroAwake: boolean, balls: TennisBalls): { events: GrabbitEvent[]; ball: LooseBall | null } {
+  setRules(rules: DifficultyRules): void {
+    this.brain.rules = rules;
+  }
+
+  befriend(): void {
+    this.brain.befriend();
+  }
+
+  update(dt: number, world: EnemyWorld): void {
     const p = this.walker.position;
-    const ball = balls.nearestLanded(p.x, p.y, p.z);
+    const ball = world.balls.nearestLanded(p.x, p.y, p.z);
+    this.move(dt, world.hero.feet, world.heroAwake, ball);
+    for (const event of this.brain.takeEvents()) this.react(event, world, ball);
+    if (this.brain.state === "lunge") this.resolveLunge(world);
+  }
+
+  private react(event: GrabbitEvent, world: EnemyWorld, ball: LooseBall | null): void {
+    const { sfx, balls } = world;
+    switch (event) {
+      case "noticed":
+        sfx.notice();
+        this.hop();
+        world.tip(
+          "grabbit",
+          `A Grabbit! It wants your treats. Bop it with ${world.keyName("a click or F", "the left button")}, or throw it a ball.`,
+        );
+        break;
+      case "lunge":
+        sfx.swing();
+        break;
+      case "sawBall":
+        sfx.notice();
+        this.hop();
+        break;
+      case "hugBall":
+        if (ball) balls.remove(ball);
+        sfx.love();
+        break;
+      case "dropBall":
+        balls.spawn(this.position.add(new Vector3(0, 0.8, 0)), new Vector3(Math.sin(this.yaw) * 2, 4, Math.cos(this.yaw) * 2));
+        break;
+      case "dizzy":
+        sfx.dizzy();
+        break;
+      case "sorry":
+        sfx.love();
+        break;
+      case "sad":
+        sfx.sad();
+        break;
+      case "cheered":
+        this.hop();
+        world.befriended(this, "You cheered up a Grabbit!", TUNING.grabbit.gift);
+        break;
+    }
+  }
+
+  private resolveLunge(world: EnemyWorld): void {
+    const { feet } = world.hero;
+    const reach = world.reachHero(this, TUNING.grabbit.touchRange);
+    if (reach === "blocked") {
+      this.brain.blocked();
+      this.knock(feet.x, feet.z, 7);
+    }
+    if (reach !== "hit") return;
+    const stolen = world.stealTreats(this, TUNING.grabbit.stealAmount);
+    if (stolen > 0) {
+      this.brain.snatched(stolen);
+      world.tip("snatched", "It took your treats! Catch it with a dash and bop it to get them back.");
+    } else {
+      this.brain.pinched();
+      world.hurtHero(this);
+    }
+  }
+
+  bopped(world: EnemyWorld, knock: number): void {
+    const dropped = this.brain.bopped();
+    if (dropped === null) {
+      if (this.brain.state === "sad") this.squashSpeed = -3;
+      return;
+    }
+    this.knock(world.hero.feet.x, world.hero.feet.z, knock);
+    if (dropped > 0) world.treats.scatter(this.position, dropped);
+  }
+
+  startled(): void {
+    if (!this.active) return;
+    this.brain.startled();
+    this.hop();
+  }
+
+  bubble(heroDistance: number): EnemyBubble | null {
+    const { state, time } = this.brain;
+    if (state === "alert" || (state === "seekBall" && time < 0.8) || state === "windup") return { text: "!", height: 1.5, mark: true };
+    if (state === "hugBall") return { text: "Mine! So bouncy!", height: 1.45 };
+    if (state === "sorry") return { text: "Sorry! I got greedy. Please have some treats.", height: 1.45 };
+    if (state === "sad") return { text: "But we are friends!", height: 1.45 };
+    if (state === "friendly" && heroDistance < 4) return { text: "Hello, friend!", height: 1.45 };
+    return null;
+  }
+
+  private move(dt: number, hero: Vector3, heroAwake: boolean, ball: LooseBall | null): void {
+    const p = this.walker.position;
     const orders = this.brain.update(dt, {
       self: p,
       hero,
@@ -219,10 +335,9 @@ export class Grabbit implements Target {
       this.yaw = approachAngle(this.yaw, heading, 9 * dt);
     }
     this.focus.set(p.x, p.y + 0.7, p.z);
-    return { events: this.brain.takeEvents(), ball };
   }
 
-  knock(fromX: number, fromZ: number, force: number): void {
+  private knock(fromX: number, fromZ: number, force: number): void {
     const dx = this.x - fromX;
     const dz = this.z - fromZ;
     const d = Math.max(0.01, Math.hypot(dx, dz));
@@ -230,7 +345,7 @@ export class Grabbit implements Target {
     this.squashSpeed = -force * 0.9;
   }
 
-  hop(): void {
+  private hop(): void {
     this.squashSpeed = 4;
   }
 
@@ -255,7 +370,9 @@ export class Grabbit implements Target {
     const sq = clamp(this.squash, -0.4, 0.35);
     this.root.scaling.set(1 - sq * 0.5, 1 + sq, 1 - sq * 0.5);
 
-    const friendly = state === "friendly" || state === "sorry";
+    const sad = state === "sad";
+    const drooping = sad || state === "sorry";
+    const friendly = state === "friendly" || drooping;
     const dizzy = state === "dizzy";
     this.mood = lerp(this.mood, friendly ? 1 : 0, damp(6, dt));
     const pace = this.walker.speed;
@@ -263,10 +380,10 @@ export class Grabbit implements Target {
     const scurry = Math.min(1, pace / 2);
     const breath = Math.sin(this.time * 2.6);
 
-    this.body.position.y = 0.46 + breath * 0.012 + Math.abs(Math.sin(this.legPhase)) * 0.05 * scurry - (dizzy || state === "sorry" ? 0.1 : 0);
+    this.body.position.y = 0.46 + breath * 0.012 + Math.abs(Math.sin(this.legPhase)) * 0.05 * scurry - (dizzy || drooping ? 0.1 : 0);
     const shiver = state === "windup" ? Math.sin(this.time * 55) * 0.035 : 0;
     this.body.position.x = shiver;
-    this.body.rotation.x = state === "windup" ? -0.28 : state === "lunge" ? 0.3 : state === "sorry" ? 0.16 : 0;
+    this.body.rotation.x = state === "windup" ? -0.28 : state === "lunge" ? 0.3 : drooping ? 0.16 : 0;
     this.body.rotation.z = dizzy ? Math.sin(this.time * 6) * 0.14 : Math.sin(this.legPhase) * 0.05 * scurry;
 
     this.legs.forEach((leg, i) => {
@@ -285,7 +402,7 @@ export class Grabbit implements Target {
       else if (state === "alert") lift = 0.8;
       else if (state === "hugBall") { lift = -0.05 + Math.sin(this.time * 5) * 0.05; inward = 0.95; }
       else if (state === "flee") lift = 0.9 + Math.sin(this.time * 18) * 0.25;
-      else if (state === "sorry") inward = 0.8;
+      else if (drooping) inward = 0.8;
       else if (state === "friendly" && side > 0) lift = 1.1 + Math.sin(this.time * 7) * 0.3;
       const k = damp(16, dt);
       claw.rotation.x = lerp(claw.rotation.x, -lift, k);
@@ -294,16 +411,21 @@ export class Grabbit implements Target {
 
     this.brows.forEach((brow, i) => {
       const side = i === 0 ? -1 : 1;
-      const worried = state === "sorry" ? 1 : 0;
+      const worried = drooping ? 1 : 0;
       brow.rotation.z = Math.PI / 2 + side * (lerp(0.42, -0.3, this.mood) - worried * 0.3);
       brow.position.y = lerp(0.685, 0.765, this.mood);
     });
     const asleep = dizzy ? 0.65 : Math.sin(this.time * 0.9) > 0.985 ? 1 : 0;
     const content = state === "hugBall" ? 0.85 : asleep;
     for (const lid of this.lids) lid.rotation.x = lerp(-1.35, 1.1, content);
-    const happy = friendly || state === "hugBall";
+    const happy = (friendly && !sad) || state === "hugBall";
     this.smile.setEnabled(happy);
     this.frown.setEnabled(!happy);
+    this.tooth.setEnabled(!sad);
+    this.tears.forEach((tear, i) => {
+      tear.setEnabled(sad);
+      tear.position.y = 0.42 - ((this.time * 0.6 + i * 0.5) % 1) * 0.3;
+    });
     for (const cheek of this.cheeks) cheek.setEnabled(happy);
     this.hat.rotation.set(-0.12, 0, 0.2 + Math.sin(this.legPhase) * 0.08 * scurry);
     this.hat.position.y = 0.36 + Math.max(0, sq) * 0.5;

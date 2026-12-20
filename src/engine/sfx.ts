@@ -122,5 +122,29 @@ export class Sfx {
   bell = (): void => {
     for (const [f, v] of [[131, 0.2], [262, 0.12], [314, 0.08], [392, 0.06], [524, 0.05]] as const) this.tone(f, f * 0.995, 4, v);
   };
+  sad = (): void => {
+    [494, 440, 330].forEach((f, i) => this.tone(f, f * 0.94, 0.3, 0.06, "sine", i * 0.2));
+  };
+  inhale = (): void => this.breath(0.5, 0.25, 1500);
+  huff = (): void => this.breath(0.6, 0.6, 500);
+  yawn = (): void => {
+    this.tone(300, 520, 0.4, 0.06, "triangle");
+    this.tone(520, 190, 0.7, 0.06, "triangle", 0.38);
+  };
+  snore = (): void => this.tone(110, 90, 0.5, 0.06, "triangle");
+  boing = (): void => {
+    this.tone(160, 420, 0.12, 0.1, "triangle");
+    this.tone(420, 220, 0.2, 0.07, "triangle", 0.1);
+  };
+  boom = (): void => {
+    this.tone(150, 60, 0.45, 0.18, "triangle");
+    this.breath(0.3, 0.4, 260);
+  };
+  sing = (): void => {
+    [196, 247, 294, 392, 330, 294, 392].forEach((f, i) => this.tone(f, f * 1.01, 0.42, 0.08, "triangle", i * 0.45));
+  };
+  offkey = (): void => {
+    [392, 277, 233].forEach((f, i) => this.tone(f, f * 0.8, 0.22, 0.08, "square", i * 0.16));
+  };
   oops = (): void => this.tone(560, 130, 0.5, 0.09, "triangle");
 }

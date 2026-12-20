@@ -4,9 +4,9 @@ import { TUNING } from "../rules/tuning";
 
 export type GrabbitState =
   | "idle" | "alert" | "chase" | "windup" | "lunge" | "recover" | "flee" | "return"
-  | "seekBall" | "hugBall" | "stunned" | "dizzy" | "sorry" | "friendly";
+  | "seekBall" | "hugBall" | "stunned" | "dizzy" | "sorry" | "friendly" | "sad";
 
-export type GrabbitEvent = "noticed" | "lunge" | "sawBall" | "hugBall" | "dropBall" | "dizzy" | "sorry" | "cheered";
+export type GrabbitEvent = "noticed" | "lunge" | "sawBall" | "hugBall" | "dropBall" | "dizzy" | "sorry" | "cheered" | "sad";
 
 export interface Senses {
   self: FlatPoint;
@@ -57,9 +57,9 @@ export class GrabbitBrain {
     return this.events.splice(0);
   }
 
-  /** Out of its bad mood: dizzy, sorry or friendly. */
+  /** Out of its bad mood. A sad friend is still a friend. */
   get cheeredUp(): boolean {
-    return this.state === "dizzy" || this.state === "sorry" || this.state === "friendly";
+    return this.state === "dizzy" || this.state === "sorry" || this.state === "friendly" || this.state === "sad";
   }
 
   get distracted(): boolean {
@@ -193,6 +193,11 @@ export class GrabbitBrain {
         }
         return this.stay(s.hero);
 
+      case "sad":
+        // Friends forgive.
+        if (this.done) this.enter("friendly");
+        return this.stay(s.hero);
+
       case "friendly":
         return heroDistance < 4 ? this.stay(s.hero) : this.wander(dt, s.self);
     }
@@ -230,6 +235,10 @@ export class GrabbitBrain {
 
   /** A bop landed. Returns the treats it drops, or null if it was already cheered up. */
   bopped(strength = 1): number | null {
+    if (this.state === "friendly" || this.state === "sad") {
+      if (this.state === "friendly") this.events.push("sad");
+      this.enter("sad", G.sadTime);
+    }
     if (this.cheeredUp) return null;
     this.bopsTaken += strength;
     if (this.bopsTaken >= this.rules.composure) {

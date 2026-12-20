@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { arena } from "../../src/levels/arena";
 import { belfry } from "../../src/levels/belfry";
 import { saltwick } from "../../src/levels/saltwick";
-import { ENDING_LINES, NAMES, WHISTLE_LINES, currentGoal, talk } from "../../src/levels/story";
+import { ENDING_LINES, MAYOR_LINES, NAMES, WHISTLE_LINES, currentGoal, talk } from "../../src/levels/story";
 import type { LevelDef, NpcId } from "../../src/levels/types";
 import { Progress, parseSave } from "../../src/rules/progress";
 import { TUNING } from "../../src/rules/tuning";
@@ -13,7 +13,7 @@ const byId = Object.fromEntries(levels.map((l) => [l.id, l])) as Record<string, 
 
 /** Every flag in the order a player sets them. */
 const JOURNEY = [
-  "met:crumb", "bridge", "doorA", "blockB", "open:doorC", "whistle", "chimeD", "glassE", "blockE", "chimeE", "bellRung",
+  "met:crumb", "bridge", "doorA", "blockB", "open:doorC", "whistle", "chimeD", "glassE", "blockE", "chimeE", "friend:belfry:bongwell", "bellRung",
 ];
 
 describe("saving", () => {
@@ -51,7 +51,7 @@ describe("story", () => {
     }
     for (const goal of goals) expect(goal.length).toBeLessThan(60);
     expect(goals.size).toBeGreaterThan(8);
-    for (const line of [...WHISTLE_LINES("T"), ...ENDING_LINES]) expect(line.length).toBeLessThan(130);
+    for (const line of [...WHISTLE_LINES("T"), ...ENDING_LINES, ...MAYOR_LINES.hello, ...MAYOR_LINES.sorry]) expect(line.length).toBeLessThan(130);
   });
 });
 
@@ -79,6 +79,25 @@ describe("levels", () => {
       }
     }
   });
+  it("never reorders anything that saved games remember by number", () => {
+    const start = (spots: readonly { x: number; z: number }[], n: number) => spots.slice(0, n).map((s) => `${s.x},${s.z}`).join(" ");
+    expect(start(belfry.cushions, 4)).toBe("-5,-3 3,28.5 3,45 5,68.5");
+    expect(start(belfry.treats, 9)).toBe("-6,12 -6,22 -6,30 6,40 -5,63 5,63 5.5,72 -5,88 5,88");
+    expect(start(belfry.grabbits, 1)).toBe("3,36");
+    expect(start(saltwick.cushions, 3)).toBe("-4,-56 -2,-30 5,46");
+    expect(start(saltwick.grabbits, 2)).toBe("9,-2 -26,-46");
+    expect(start(saltwick.treats, 18)).toBe(
+      "0,-50 1,-44 -1,-38 17,-50 37,-32 38,-30 -34,-36 -44,0 -43,2 44,2 22,-31 -19,-30 0,0 0,38 0,43 -38,46 -8,64 8,64",
+    );
+  });
+  it("keeps Huffmoths well away from the water, so a huff cannot push anyone in", () => {
+    const { leash, huffRange } = TUNING.huffmoth;
+    const water = saltwick.channels![0]!;
+    for (const h of saltwick.huffmoths!) {
+      expect(Math.abs(h.z - water.z) - water.halfWidth).toBeGreaterThan(leash);
+      expect(Math.hypot(h.x, h.z)).toBeLessThan(70 - huffRange);
+    }
+  });
   it("leads every portal to a real place that is clear of other portals", () => {
     for (const level of levels) {
       for (const p of level.portals ?? []) {
@@ -99,7 +118,7 @@ describe("levels", () => {
     expect(farShore - 16.4).toBeGreaterThan(longest);
   });
   it("puts everyone and everything in Saltwick on dry land", () => {
-    const spots = [...saltwick.npcs!, ...saltwick.signs!, ...saltwick.grabbits, ...saltwick.baskets, ...saltwick.cushions, ...saltwick.treats, ...saltwick.trees];
+    const spots = [...saltwick.huffmoths!, ...saltwick.huffmoths!.map((h) => h.lift), ...saltwick.snoozles!, ...saltwick.npcs!, ...saltwick.signs!, ...saltwick.grabbits, ...saltwick.baskets, ...saltwick.cushions, ...saltwick.treats, ...saltwick.trees];
     for (const s of spots) expect(groundHeight(saltwick, s.x, s.z), `${s.x},${s.z}`).toBeGreaterThan(-0.4);
   });
   it("has gentle slopes away from the water in Saltwick", () => {

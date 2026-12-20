@@ -140,6 +140,20 @@ describe("Grabbit", () => {
     c.run(5);
     expect(c.brain.state).toBe("friendly");
   });
+  it("is only made sad by bops once it is a friend, and forgives", () => {
+    const c = new Crab();
+    for (let i = 0; i < DIFFICULTY.relaxed.composure + 2; i++) c.brain.bopped();
+    expect(c.brain.state, "the rest of the combo doesn't count").toBe("dizzy");
+    c.run(6);
+    c.brain.bopped();
+    c.run(1);
+    c.brain.bopped();
+    c.run(TUNING.grabbit.sadTime - 0.5);
+    expect([c.brain.state, c.brain.cheeredUp]).toEqual(["sad", true]);
+    c.run(1);
+    expect(c.brain.state).toBe("friendly");
+    expect(c.seen.filter((e) => e === "sad").length).toBe(1);
+  });
   it("drops everything for a tennis ball, then goes home", () => {
     for (const rules of Object.values(DIFFICULTY)) {
       const c = new Crab();
