@@ -1,0 +1,26 @@
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+
+    # Conventional Commits titles, such as "build(deps): bump ...".
+    commit-message:
+      prefix: build
+      include: scope
+
+    # At most one routine and one breaking pull request a week. They are separate
+    # so that a difficult major upgrade does not hold up the easy ones.
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      major:
+        patterns: ["*"]
+        update-types: [major]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
