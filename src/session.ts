@@ -10,14 +10,21 @@ import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Scene } from "@babylonjs/core/scene";
 import { CameraRig } from "./camera/cameraRig";
 import { LockOn, type Target } from "./camera/lockOn";
+import type { Enemy, EnemyWorld, Reach } from "./enemies/enemy";
+import { Bongwell } from "./enemies/bongwell";
+import { BongwellBrain } from "./enemies/bongwellBrain";
 import { Grabbit } from "./enemies/grabbit";
+import { Huffmoth } from "./enemies/huffmoth";
+import { HuffmothBrain } from "./enemies/huffmothBrain";
+import { Snoozle } from "./enemies/snoozle";
+import { SnoozleBrain } from "./enemies/snoozleBrain";
 import { Physics } from "./engine/physics";
 import type { Sfx } from "./engine/sfx";
 import { matte } from "./engine/shapes";
 import type { Input } from "./input/input";
 import { TennisBalls } from "./items/tennisBalls";
 import { Treats } from "./items/treats";
-import { ENDING_LINES, NAMES, WHISTLE_LINES, currentGoal, talk } from "./levels/story";
+import { ENDING_LINES, MAYOR_FLAG, NAMES, WHISTLE_LINES, currentGoal, talk } from "./levels/story";
 import type { LevelDef, LevelId, Spot } from "./levels/types";
 import { HeroAnimator } from "./player/heroAnimator";
 import { HeroController, type Intent } from "./player/heroController";
@@ -57,6 +64,8 @@ interface Offer {
   at: Vector3;
   radius: number;
   label: string;
+  /** Left out while this is false. */
+  when?: () => boolean;
   use(): void;
 }
 
@@ -90,6 +99,9 @@ export class Session {
   private sun!: DirectionalLight;
   private shadows!: ShadowGenerator;
   private grabbits: Grabbit[] = [];
+  /** Everyone with a bad habit, Grabbits included. */
+  private enemies: Enemy[] = [];
+  private enemyWorld!: EnemyWorld;
   private balls!: TennisBalls;
   private treats!: Treats;
   private cushions!: Cushions;
@@ -179,12 +191,18 @@ export class Session {
     this.cushions = new Cushions(scene, def, groundAt, cast);
     this.cushions.restore(progress.place.cushion);
     this.grabbits = def.grabbits.map((g, i) => {
-      const grabbit = new Grabbit(scene, this.physics, this.spot(g), cast);
+      const grabbit = new Grabbit(scene, this.physics, String(i), this.spot(g), cast);
       grabbit.yaw = -Math.PI / 2;
-      if (progress.has(`friend:${def.id}:${i}`)) grabbit.brain.befriend();
       return grabbit;
     });
-    this.targets = [...this.level.posts, ...this.grabbits];
+    this.enemies = [...this.grabbits, ...this.buildEnemies(cast)];
+    for (const e of this.enemies) {
+      // Games finished before the Mayor moved in have no flag for him.
+      const friend = progress.has(this.friendFlag(e)) || (e instanceof Bongwell && progress.has("bellRung"));
+      if (friend) e.befriend();
+    }
+    this.enemyWorld = this.makeEnemyWorld();
+    this.targets = [...this.level.posts, ...this.enemies];
     this.lockOn = new LockOn(this.physics, this.targets);
     this.buildContraptions(cast);
 
@@ -206,7 +224,7 @@ export class Session {
     const rules = DIFFICULTY[this.settings.difficulty];
     this.health.setMax(rules.maxHealth);
     this.hero.stamina.tiredScale = rules.tiredScale;
-    for (const g of this.grabbits) g.brain.rules = rules;
+    for (const e of this.enemies) e.setRules(rules);
   }
 
   /** Plays on by `dt` seconds of real time. */
@@ -247,6 +265,25 @@ export class Session {
 
   private isOn(signal: string): boolean {
     return this.progress.has(signal) || this.live.has(signal);
+  }
+
+  private buildEnemies(cast: (mesh: AbstractMesh) => void): Enemy[] {
+    const { scene, physics, def } = this;
+    const list: Enemy[] = [];
+    for (const m of def.huffmoths ?? []) {
+      const at = this.spot(m);
+      list.push(new Huffmoth(scene, physics, m.id, at, this.spot(m.lift), cast, new HuffmothBrain({ x: at.x, z: at.z })));
+    }
+    for (const z of def.snoozles ?? []) {
+      const at = this.spot(z);
+      list.push(new Snoozle(scene, physics, z.id, at, z.yaw, cast, new SnoozleBrain({ x: at.x, z: at.z }, z.aside)));
+    }
+    if (def.boss) {
+      const { boss } = def;
+      const at = this.spot(boss);
+      list.push(new Bongwell(scene, physics, boss.id, at, boss.yaw, boss.room, cast, new BongwellBrain({ x: at.x, z: at.z }, boss.aside)));
+    }
+    return list;
   }
 
   private buildContraptions(cast: (mesh: AbstractMesh) => void): void {
@@ -298,7 +335,7 @@ export class Session {
     if (def.bell) {
       const bell = new GreatBell(scene, cast, this.spot(def.bell));
       this.bell = bell;
-      this.offers.push({ at: bell.at, radius: 2.6, label: "Ring the bell", use: () => this.ringBell(bell) });
+      this.offers.push({ at: bell.at, radius: 2.6, label: "Ring the bell", when: () => progress.has(MAYOR_FLAG) || progress.has("bellRung"), use: () => this.ringBell(bell) });
     }
     for (const p of def.portals ?? []) {
       const at = this.spot(p);
@@ -359,14 +396,14 @@ export class Session {
     let best = Infinity;
     for (const o of this.offers) {
       const d = Vector3.Distance(o.at, this.hero.feet);
-      if (d > o.radius || d > best || !this.hero.isFacing(o.at.x, o.at.z, 1.7)) continue;
+      if (d > o.radius || d > best || o.when?.() === false || !this.hero.isFacing(o.at.x, o.at.z, 1.7)) continue;
       best = d;
       this.offer = o;
     }
     // The same button throws or bops, so a cheeky Grabbit that is closer comes first.
     const armed = this.input.device === "gamepad" || this.progress.balls > 0;
-    const threat = armed && this.grabbits.some(
-      (g) => g.active && g.brain.state !== "idle" && Vector3.Distance(g.walker.position, this.hero.feet) < Math.min(best, 3),
+    const threat = armed && this.enemies.some(
+      (e) => e.threatening && Vector3.Distance(e.position, this.hero.feet) < Math.min(best, 3),
     );
     if (threat) this.offer = null;
     if (this.offer && this.takeAction()) this.offer.use();
@@ -445,17 +482,19 @@ export class Session {
       this.remember(c.signal);
     }
     for (const g of this.glass) {
-      if (g.broken || !reaches(g.at)) continue;
+      if (g.broken || !reaches(g.at) || !this.canHear(g.at)) continue;
       g.shatter();
       this.sfx.shatter();
       this.remember(g.signal);
     }
-    for (const g of this.grabbits) {
-      if (!g.active || !reaches(g.walker.position)) continue;
-      g.brain.startled();
-      g.hop();
-    }
+    for (const e of this.enemies) if (reaches(e.position)) e.startled(this.enemyWorld);
     this.wakeMovers();
+  }
+
+  /** Glass only hears the whistle when nothing solid is in between. */
+  private canHear(at: Vector3): boolean {
+    const hit = this.physics.raycast(this.eye(), at);
+    return !hit || Vector3.Distance(hit.point, at) < 0.6;
   }
 
   private updateContraptions(): void {
@@ -604,17 +643,17 @@ export class Session {
     };
   }
 
-  private nearestThreat(range: number): Grabbit | null {
-    return this.nearestGrabbit(range, false);
+  private nearestThreat(range: number): Enemy | null {
+    return this.nearestEnemy(range, false);
   }
 
-  private nearestGrabbit(range: number, friends: boolean): Grabbit | null {
-    let best: Grabbit | null = null;
+  private nearestEnemy(range: number, friends: boolean): Enemy | null {
+    let best: Enemy | null = null;
     let bestDistance = range;
-    for (const g of this.grabbits) {
-      const d = Math.hypot(g.x - this.hero.feet.x, g.z - this.hero.feet.z);
-      if ((!friends && !g.active) || d > bestDistance) continue;
-      best = g;
+    for (const e of this.enemies) {
+      const d = Math.hypot(e.x - this.hero.feet.x, e.z - this.hero.feet.z);
+      if ((!friends && !e.active) || d > bestDistance) continue;
+      best = e;
       bestDistance = d;
     }
     return best;
@@ -668,7 +707,7 @@ export class Session {
     this.trailDust();
     this.updatePickups();
     this.updateBops();
-    for (const g of this.grabbits) this.updateGrabbit(g);
+    for (const e of this.enemies) e.update(STEP, this.enemyWorld);
     this.updatePortals();
   }
 
@@ -769,105 +808,91 @@ export class Session {
     const { combo, feet } = this.hero;
     const swing = combo.swing;
     if (!swing || !combo.hitting) return;
-    for (const t of [...this.level.posts, ...this.grabbits]) {
+    for (const t of [...this.level.posts, ...this.enemies]) {
       if (this.struck.has(t)) continue;
-      const d = Math.hypot(t.x - feet.x, t.z - feet.z);
+      const d = Math.hypot(t.x - feet.x, t.z - feet.z) - ("bulk" in t ? t.bulk : 0);
       if (d > swing.range || Math.abs(t.focus.y - feet.y - 0.9) > 1.3) continue;
       if (d > 0.6 && !this.hero.isFacing(t.x, t.z, swing.arc)) continue;
       this.struck.add(t);
-      if (t instanceof Grabbit) {
-        const dropped = t.brain.bopped();
-        if (dropped === null) {
-          t.hop(); // Friends just find it funny.
-        } else {
-          t.knock(feet.x, feet.z, swing.knock);
-          if (dropped > 0) this.treats.scatter(t.walker.position, dropped);
-        }
-      } else {
-        t.bop(feet.x, feet.z, swing.knock > 6 ? 0.75 : 0.45);
-      }
+      if ("bopped" in t) t.bopped(this.enemyWorld, swing.knock);
+      else t.bop(feet.x, feet.z, swing.knock > 6 ? 0.75 : 0.45);
       this.sfx.bop();
       this.hitPause = 0.05;
       this.dust.burst(t.focus, 5, 0.2, 2.2);
     }
   }
 
-  private updateGrabbit(g: Grabbit): void {
-    const { feet } = this.hero;
-    const { events, ball } = g.update(STEP, feet, !this.hero.napping && this.falling <= 0, this.balls);
-    for (const event of events) {
-      switch (event) {
-        case "noticed":
-          this.sfx.notice();
-          g.hop();
-          this.tip(
-            "grabbit",
-            `A Grabbit! It wants your treats. Bop it with ${this.keyName("a click or F", "the left button")}, or throw it a ball.`,
-          );
-          break;
-        case "lunge":
-          this.sfx.swing();
-          break;
-        case "sawBall":
-          this.sfx.notice();
-          g.hop();
-          break;
-        case "hugBall":
-          if (ball) this.balls.remove(ball);
-          this.sfx.love();
-          break;
-        case "dropBall":
-          this.balls.spawn(g.walker.position.add(new Vector3(0, 0.8, 0)), new Vector3(Math.sin(g.yaw) * 2, 4, Math.cos(g.yaw) * 2));
-          break;
-        case "dizzy":
-          this.sfx.dizzy();
-          break;
-        case "sorry":
-          this.sfx.love();
-          break;
-        case "cheered":
-          this.sfx.cheer();
-          g.hop();
-          this.treats.scatter(g.walker.position, TUNING.grabbit.gift);
-          this.hud.toast("You cheered up a Grabbit!", 4);
-          this.remember(`friend:${this.def.id}:${this.grabbits.indexOf(g)}`);
-          break;
-      }
-    }
-    if (g.brain.state === "lunge") this.resolveLunge(g);
+  private friendFlag(e: Enemy): string {
+    return `friend:${this.def.id}:${e.id}`;
   }
 
-  private resolveLunge(g: Grabbit): void {
-    const { hero, health } = this;
-    const { feet } = hero;
-    if (hero.rolling || hero.napping || this.falling > 0) return;
-    if (Math.hypot(g.x - feet.x, g.z - feet.z) > TUNING.grabbit.touchRange) return;
-    if (Math.abs(g.walker.position.y - feet.y) > 1) return;
-    if (hero.blocking && hero.isFacing(g.x, g.z, TUNING.block.arc)) {
-      g.brain.blocked();
-      g.knock(feet.x, feet.z, 7);
-      this.sfx.block();
-      this.hitPause = 0.05;
-      this.dust.burst(g.focus, 5, 0.2, 2);
-      return;
-    }
-    if (health.safe) return;
-    const stolen = Math.min(TUNING.grabbit.stealAmount, this.progress.treats);
-    if (stolen > 0) {
-      this.progress.treats -= stolen;
-      g.brain.snatched(stolen);
-      this.sfx.snatch();
-      this.tip("snatched", "It took your treats! Catch it with a dash and bop it to get them back.");
-      hero.stagger(g.x, g.z, TUNING.hurt.knock * 0.5);
-    } else {
-      health.hurt(1, TUNING.hurt.safeTime);
-      g.brain.pinched();
-      this.sfx.hurt();
-      hero.stagger(g.x, g.z, TUNING.hurt.knock);
-    }
+  private makeEnemyWorld(): EnemyWorld {
+    const session = this;
+    return {
+      hero: this.hero,
+      sfx: this.sfx,
+      balls: this.balls,
+      treats: this.treats,
+      get heroAwake() {
+        return !session.hero.napping && session.falling <= 0;
+      },
+      keyName: (keyboard, gamepad) => this.keyName(keyboard, gamepad),
+      tip: (id, text) => this.tip(id, text),
+      toast: (text) => this.hud.toast(text, 4),
+      say: (name, lines, about) => this.say(name, lines, about),
+      remember: (flag) => this.remember(flag),
+      get hasWhistle() {
+        return session.progress.hasWhistle;
+      },
+      meetHero: (from) => this.meetHero(from),
+      reachHero: (from, range) => this.reachHero(from, range),
+      stealTreats: (from, amount) => {
+        const stolen = Math.min(amount, this.progress.treats);
+        if (stolen === 0) return 0;
+        this.progress.treats -= stolen;
+        this.sfx.snatch();
+        this.hero.stagger(from.x, from.z, TUNING.hurt.knock * 0.5);
+        this.jolt();
+        return stolen;
+      },
+      hurtHero: (from) => {
+        this.health.hurt(1, TUNING.hurt.safeTime);
+        this.sfx.hurt();
+        this.hero.stagger(from.x, from.z, TUNING.hurt.knock);
+        this.jolt();
+        if (this.health.empty) this.startNap();
+      },
+      puff: (at, count) => this.dust.burst(at, count, 0.2, 2),
+      befriended: (enemy, message, gift) => {
+        this.sfx.cheer();
+        this.treats.scatter(enemy.position, gift);
+        this.hud.toast(message, 4);
+        this.remember(this.friendFlag(enemy));
+      },
+    };
+  }
+
+  private jolt(): void {
     this.animator.onJolt();
     this.stopAiming();
-    if (health.empty) this.startNap();
+  }
+
+  private reachHero(from: Enemy, range: number): Reach {
+    const { feet } = this.hero;
+    if (Math.hypot(from.x - feet.x, from.z - feet.z) > range || Math.abs(from.position.y - feet.y) > 1) return "miss";
+    return this.meetHero(from);
+  }
+
+  private meetHero(from: Enemy): Reach {
+    const { hero } = this;
+    if (hero.rolling || hero.napping || this.falling > 0) return "miss";
+    if (hero.blocking && hero.isFacing(from.x, from.z, TUNING.block.arc)) {
+      this.sfx.block();
+      this.hitPause = 0.05;
+      this.dust.burst(from.focus, 5, 0.2, 2);
+      return "blocked";
+    }
+    return this.health.safe ? "safe" : "hit";
   }
 
   private startNap(): void {
@@ -889,7 +914,7 @@ export class Session {
     this.hero.placeAt(bed ? bed.at : this.arrival.at, bed ? bed.yaw : this.arrival.yaw);
     this.hero.stamina.reset();
     this.health.refill();
-    for (const g of this.grabbits) g.reset();
+    for (const e of this.enemies) e.reset();
     this.rig.snapBehind(this.hero.feet, this.hero.yaw);
     this.hud.setFade(false);
     this.hud.toast("All rested and ready to go!", 3);
@@ -954,7 +979,8 @@ export class Session {
     }
   }
 
-  private draw(dt: number, alpha: number): void {
+  /** `show` is false for steps that nobody will see, when tests run time forward. */
+  private draw(dt: number, alpha: number, show = true): void {
     const hero = this.hero;
     Vector3.LerpToRef(hero.previousFeet, hero.feet, alpha, this.drawnFeet);
     const yaw = lerpAngle(hero.previousYaw, hero.yaw, alpha);
@@ -987,7 +1013,7 @@ export class Session {
     this.balls.draw(alpha);
     this.cushions.draw(dt);
     for (const post of this.level.posts) post.draw(dt);
-    for (const g of this.grabbits) g.draw(dt, alpha);
+    for (const e of this.enemies) e.draw(dt, alpha);
     this.drawContraptions(dt);
 
     const look = this.input.takeLook(dt);
@@ -998,7 +1024,7 @@ export class Session {
       velocity: v,
       dashing: hero.stamina.state === "dashing",
       target: this.lockOn.current,
-      nearby: this.nearestGrabbit(4.5, true) ?? (this.dialogue ? this.dialogue.about : null),
+      nearby: this.nearestEnemy(4.5, true) ?? (this.dialogue ? this.dialogue.about : null),
       look: { x: look.x * this.settings.cameraSpeed, y: look.y * this.settings.cameraSpeed * flip },
       reduceMotion: this.settings.reduceMotion,
     });
@@ -1009,6 +1035,7 @@ export class Session {
     const centre = new Vector3(Math.round(this.drawnFeet.x), Math.round(this.drawnFeet.y), Math.round(this.drawnFeet.z));
     this.sun.position.copyFrom(centre.subtract(this.sun.direction.scale(45)));
 
+    if (!show) return;
     this.scene.render();
     this.drawHud();
   }
@@ -1030,13 +1057,9 @@ export class Session {
       const point = this.toScreen(at.add(new Vector3(0, height, 0)));
       if (point) bubbles.push({ text, at: point, mark });
     };
-    for (const g of this.grabbits) {
-      const { state, time } = g.brain;
-      const p = g.walker.position;
-      if (state === "alert" || (state === "seekBall" && time < 0.8) || state === "windup") say("!", p, 1.5, true);
-      else if (state === "hugBall") say("Mine! So bouncy!", p, 1.45);
-      else if (state === "sorry") say("Sorry! I got greedy. Please have some treats.", p, 1.45);
-      else if (state === "friendly" && Vector3.Distance(p, this.drawnFeet) < 4) say("Hello, friend!", p, 1.45);
+    for (const e of this.enemies) {
+      const bubble = e.bubble(Vector3.Distance(e.position, this.drawnFeet));
+      if (bubble) say(bubble.text, e.position, bubble.height, bubble.mark);
     }
     if (this.hero.napping) say("z z z", this.drawnFeet, 1, true);
     this.hud.setBubbles(bubbles);
@@ -1085,6 +1108,7 @@ export class Session {
         blocks: this.blocks.map((b) => b.position.asArray() as [number, number, number]),
         doors: this.doors.map((d) => d.open),
         looseBalls: this.balls.loose.map((b) => b.node.position.asArray() as [number, number, number]),
+        enemies: this.enemies.map((e) => ({ id: e.id, state: e.state, at: e.position.asArray() as [number, number, number], active: e.active, phase: e instanceof Bongwell ? e.phase : 0 })),
         grabbits: this.grabbits.map((g) => ({
           state: g.brain.state,
           at: g.walker.position.asArray() as [number, number, number],
@@ -1105,11 +1129,12 @@ export class Session {
         this.rig.snapBehind(this.hero.feet, yaw);
       },
       advance: (seconds: number) => {
-        for (let i = 0; i < Math.round(seconds / STEP); i++) {
+        const steps = Math.round(seconds / STEP);
+        for (let i = 0; i < steps; i++) {
           if (this.leaving) return;
           this.handleCameraButtons();
           this.fixedUpdate();
-          this.draw(STEP, 1);
+          this.draw(STEP, 1, i === steps - 1);
         }
       },
       /** True if the camera sits inside, or behind, something solid. */

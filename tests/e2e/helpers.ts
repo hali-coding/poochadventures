@@ -48,20 +48,21 @@ export interface Save {
 }
 
 /** Opens the adventure, from the beginning or from a saved game. */
-export async function openStory(page: Page, save?: Save): Promise<void> {
+export async function openStory(page: Page, save?: Save, difficulty?: "Relaxed" | "Adventurous"): Promise<void> {
   if (save) {
     const { level, entry = null, cushion = null, flags = [], keys = 0, treats = 0 } = save;
     const json = JSON.stringify({ version: 1, balls: 0, treats, keys, flags, place: { level, entry, cushion } });
     // Only if there is none yet, so that reloading keeps what the game saved.
     await page.addInitScript((s) => localStorage.getItem("pooch-save-v1") ?? localStorage.setItem("pooch-save-v1", s), json);
   }
-  await begin(page, "/?debug", save ? "Continue" : "Play");
+  await begin(page, "/?debug", save ? "Continue" : "Play", difficulty);
   expect((await state(page)).level).toBe(save?.level ?? "saltwick");
 }
 
-async function begin(page: Page, url: string, button = "Play"): Promise<void> {
+async function begin(page: Page, url: string, button = "Play", difficulty?: string): Promise<void> {
   await page.goto(url);
   await page.waitForFunction(() => window.__game?.ready());
+  if (difficulty) await page.getByText(difficulty, { exact: true }).click();
   await page.getByRole("button", { name: button, exact: true }).click();
   await page.waitForFunction(() => window.__game!.playing());
   await page.evaluate(() => window.__game!.freeze());
@@ -108,6 +109,84 @@ export async function use(page: Page, label: string): Promise<void> {
     await advance(page, 0.05);
   }
   expect((await state(page)).talking).toBe(false);
+}
+
+export type EnemyState = State["enemies"][number];
+
+export const enemy = async (page: Page, id: string): Promise<EnemyState> => (await state(page)).enemies.find((e) => e.id === id)!;
+
+export const enemyIs = (id: string, ...states: string[]) => (s: State): boolean =>
+  states.includes(s.enemies.find((e) => e.id === id)!.state);
+
+const CALM = ["dizzy", "sorry", "friendly"];
+
+/** Walks up to an enemy and bops it until it calms down. */
+export async function bopToFriend(page: Page, id: string, limit = 40): Promise<void> {
+  for (let t = 0; t < limit; t += 0.1) {
+    const s = await state(page);
+    const e = s.enemies.find((x) => x.id === id)!;
+    if (CALM.includes(e.state)) break;
+    const gap = Math.hypot(e.at[0] - s.feet[0], e.at[2] - s.feet[2]);
+    await page.evaluate((to) => window.__game!.steer(to), gap > 1.5 ? { x: e.at[0], z: e.at[2] } : null);
+    if (gap < 1.9) await page.keyboard.press("f");
+    await advance(page, 0.1);
+  }
+  await page.evaluate(() => window.__game!.steer(null));
+  await until(page, `${id} is a friend`, enemyIs(id, "friendly"), 8);
+}
+
+export async function readOn(page: Page): Promise<void> {
+  for (let i = 0; i < 12 && (await state(page)).talking; i++) {
+    await page.keyboard.press("e");
+    await advance(page, 0.05);
+  }
+}
+
+/** Beats the Mayor as a careful player would: dodge, wait for the song, whistle, bop. Returns the naps taken. */
+export async function beatMayor(page: Page): Promise<number> {
+  let naps = 0;
+  let napping = false;
+  let ringFor = 0;
+  let jumping = 0;
+  let seconds = 0;
+  const steer = (to: { x: number; z: number } | null) => page.evaluate((t) => window.__game!.steer(t), to);
+  for (let t = 0; t < 240; t += 0.05) {
+    const s = await state(page);
+    const mayor = s.enemies.find((e) => e.id === "bongwell")!;
+    if (s.talking) await readOn(page);
+    if (mayor.state === "friendly" && !s.talking) break;
+    if (s.napping && !napping) naps++;
+    napping = s.napping;
+    const gap = Math.hypot(mayor.at[0] - s.feet[0], mayor.at[2] - s.feet[2]);
+    ringFor = mayor.state === "ring" ? ringFor + 0.05 : 0;
+    if (jumping > 0 && (jumping -= 0.05) <= 0) await page.keyboard.up("Space");
+
+    if (mayor.state === "offkey" || mayor.state === "juggle") {
+      await steer(gap > 1.9 ? { x: mayor.at[0], z: mayor.at[2] } : null);
+      if (gap < 2.4) await page.keyboard.press("f");
+    } else if (mayor.state === "sing") {
+      await steer(null);
+      await page.keyboard.press("t");
+    } else if (mayor.state === "slide") {
+      // Sideways, out of his path.
+      const side = s.feet[0] > 0 ? -1 : 1;
+      await steer({ x: s.feet[0] + side * 5, z: s.feet[2] });
+      await page.keyboard.press("c");
+    } else if (ringFor > 0 && jumping <= 0 && 1 + ringFor * 6 > gap - 1.5 && s.grounded) {
+      await page.keyboard.down("Space");
+      jumping = 0.3;
+    } else if (!CALM.includes(mayor.state)) {
+      // Through the door, then keep a little distance.
+      await steer(s.feet[2] < 84.5 ? { x: 0, z: 86.5 } : gap < 4 ? { x: s.feet[0] * 0.5, z: 85.6 } : null);
+    } else await steer(null);
+    await advance(page, 0.05);
+    seconds = t;
+  }
+  await page.keyboard.up("Space");
+  await steer(null);
+  if (process.env.FIGHT_LOG) console.log(`FIGHT ${seconds.toFixed(0)} s, ${naps} naps, ${(await state(page)).health} health left`);
+  expect((await enemy(page, "bongwell")).state).toBe("friendly");
+  return naps;
 }
 
 /** Waits for the next level after walking into a doorway. */

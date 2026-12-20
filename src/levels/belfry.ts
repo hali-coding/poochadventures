@@ -30,7 +30,7 @@ const side = (from: number, to: number): BoxDef[] =>
 const door = (id: string, z: number) => ({ id, x: 0, z, size: [DOOR, 3.8, 0.6] as const });
 
 /**
- * The Sleepy Belfry: five rooms in a straight line and the bell at the end.
+ * The Sleepy Belfry: five rooms in a straight line, then the Mayor and the bell.
  * One idea per room, met safely before it matters.
  */
 export const belfry: LevelDef = {
@@ -87,19 +87,25 @@ export const belfry: LevelDef = {
   ],
   glass: [{ x: -3.2, z: 67.35, signal: "glassE", size: [0.25, 4, 2.7] }],
   movers: [{ at: [0, -0.4, 58.5], size: [4, 0.4, 3.6], color: "teal", travel: [0, 0, -6.5], period: 9, wakes: "chimeD" }],
-  bell: { x: 0, z: 92 },
+  bell: { x: 0, z: 96.6 },
   portals: [{ x: 0, z: -7.4, radius: 1.2, to: "saltwick", entry: "belfryDoor" }],
   posts: [],
   grabbits: [{ x: 3, z: 36 }],
+  // Asleep in the doorway between the gap and room 5: the whistle wakes it, a ball lures it away.
+  snoozles: [{ id: "snoozle:door", x: 0, z: 65.5, yaw: Math.PI, aside: { x: 4.2, z: 63 } }],
+  boss: { id: "bongwell", x: 0, z: 91, yaw: Math.PI, aside: { x: 5, z: 94 }, room: { x: [-8, 8], z: [84.2, 99] } },
   baskets: [
     { x: 5, z: -3 },
     { x: 6, z: 28.5 },
+    { x: -6.6, z: 61.6 },
+    { x: 6.8, z: 85 },
   ],
   cushions: [
     { x: -5, z: -3, yaw: 0 },
     { x: 3, z: 28.5, yaw: 0 },
     { x: 3, z: 45, yaw: 0 },
     { x: 5, z: 68.5, yaw: 0 },
+    { x: 3.4, z: 79.6, yaw: 0 },
   ],
   treats: [
     { x: -6, z: 12 },

@@ -21,6 +21,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #fdebd0; }
 }
 .hints dt { font-weight: 800; }
 .hints dd { margin: 0; }
+.help { position: absolute; left: 1rem; bottom: 1rem; padding: 0.35rem 0.8rem; font-size: 0.85rem; font-weight: 700; background: rgb(255 246 228 / 0.9); border-radius: 1rem; }
 
 .ring { position: absolute; left: 0; top: 0; width: 58px; height: 58px; opacity: 0; transition: opacity 0.2s; }
 .ring.on { opacity: 1; }
@@ -52,7 +53,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #fdebd0; }
 .panel button:disabled { background: #857684; cursor: default; }
 .panel button.quiet { margin-left: 0.8rem; background: none; color: var(--plum); text-decoration: underline; padding: 0.7rem 0.8rem; font-size: 1rem; }
 .panel button.quiet:hover { background: #f1e2cc; }
-.panel :focus-visible { outline: 4px solid var(--gold); outline-offset: 2px; }
+/* Buttons always show it: browsers hide it when a gamepad moves the focus after a mouse click. */
+.panel button:focus, .panel :focus-visible { outline: 4px solid var(--gold); outline-offset: 2px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.55rem 0; cursor: pointer; }
 .row input[type="checkbox"] { width: 1.6rem; height: 1.6rem; accent-color: var(--teal); flex: none; }
 .row input[type="range"] { width: 11rem; accent-color: var(--teal); }
@@ -78,7 +80,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #fdebd0; }
 .dialogue strong { display: block; color: var(--plum); font-size: 1.1rem; }
 .dialogue p { margin: 0.3rem 0 0.5rem; font-size: 1.4rem; line-height: 1.4; min-height: 2.8em; }
 .next { display: block; text-align: right; font-weight: 800; color: var(--teal); white-space: pre; }
-#ui:has(.dialogue:not([hidden])) .hints { visibility: hidden; }
+#ui:has(.dialogue:not([hidden])) :is(.hints, .help) { visibility: hidden; }
 
 .toast { position: absolute; left: 50%; top: 1rem; width: max-content; max-width: min(30rem, 46vw); transform: translate(-50%, -8rem); background: var(--plum); color: #fff; font-size: 1.15rem; font-weight: 700; line-height: 1.35; text-align: center; padding: 0.7rem 1.3rem; border-radius: 1.2rem; transition: transform 0.3s; }
 .toast.on { transform: translate(-50%, 0); }

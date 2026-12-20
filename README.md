@@ -3,8 +3,9 @@
 An original, friendly 3D adventure for the browser, starring Tumble, a greyhound in a cowboy hat.
 Built with TypeScript, Vite 8.4.4, Babylon.js and Havok physics.
 
-**Status:** milestone 3. The story can be played from start to finish, with simple shapes standing in for
-the final art: Saltwick village, the crossing, the five rooms of the Sleepy Belfry, the Echo Whistle and the bell.
+**Status:** milestone 4. The story can be played from start to finish, with simple shapes standing in for
+the final art: Saltwick village, the crossing, the Sleepy Belfry, the Echo Whistle and the bell. Along the way are
+greedy Grabbits, grumpy Huffmoths, sleepy Snoozles and Mayor Bongwell, who all turn friendly in the end.
 The game saves by itself in the browser. Add `?level=arena` to the address for the practice paddock, which never saves.
 
 ```
@@ -28,7 +29,10 @@ npm run test:e2e   # browser tests; needs Google Chrome and a fresh build
 | Roll | C | Right button |
 | Lock on / change target | Q / Z, X or wheel | Left trigger / flick right stick |
 | Camera behind | R | Press right stick |
-| Pause and settings | P or Esc | Start |
+| Pause and settings | 1, P or Esc | Start |
+| Choose a menu button | Mouse, or Tab and Enter | D-pad or left stick, then bottom button |
+
+To begin again from scratch, pause and choose **Start a new game**. It asks first, because it replaces the saved game.
 
 F3 shows the frame rate. To change how the game feels, edit `src/rules/tuning.ts`.
 Adding `?debug` to the address exposes `window.__game` for the automated tests.

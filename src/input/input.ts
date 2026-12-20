@@ -14,6 +14,9 @@ const KEYS: Record<string, Action> = {
   KeyZ: "targetLeft",
   KeyX: "targetRight",
   KeyR: "recenter",
+  // Escape works too, but the browser also uses it to let go of the mouse.
+  Digit1: "pause",
+  Numpad1: "pause",
   KeyP: "pause",
   KeyF: "bop",
   KeyV: "block",
@@ -69,6 +72,7 @@ export class Input {
   private padLook: Stick = { x: 0, y: 0 };
   private mouse: Stick = { x: 0, y: 0 };
   private stickFlicked = false;
+  private menuPushed = false;
   private dashLatched = false;
   private wantsPointer = false;
 
@@ -189,6 +193,21 @@ export class Input {
     const flick = Math.abs(this.padLook.x) > 0.7;
     if (flick && !this.stickFlicked) this.flick = this.padLook.x > 0 ? 1 : -1;
     this.stickFlicked = flick;
+  }
+
+  /** Forgets play, so that a stick still held over does not move around the menu. */
+  openMenu(): void {
+    this.clear();
+    this.menuPushed = true;
+  }
+
+  /** True once for each push of the D-pad or left stick to either side, for menus. */
+  takeMenuMove(): boolean {
+    const pushed = Math.abs(this.padMove.x) > 0.6;
+    const moved = pushed && !this.menuPushed;
+    this.menuPushed = pushed;
+    const left = this.take("targetLeft");
+    return this.take("targetRight") || left || moved;
   }
 
   private flick: -1 | 0 | 1 = 0;

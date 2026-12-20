@@ -29,6 +29,40 @@ test("pauses and resumes", async ({ page }) => {
   expect(await page.evaluate(() => window.__game!.playing())).toBe(true);
 });
 
+test("1 opens the pause menu and closes it again", async ({ page }) => {
+  await page.goto("/?debug&level=arena");
+  await page.waitForFunction(() => window.__game?.ready());
+  await page.getByRole("button", { name: "Play" }).click();
+  await page.waitForFunction(() => document.pointerLockElement !== null);
+  for (const key of ["Digit1", "Numpad1"]) {
+    await page.keyboard.press(key);
+    await expect(page.getByText("Paused")).toBeVisible();
+    await page.waitForFunction(() => document.pointerLockElement === null);
+    await page.keyboard.press(key);
+    await expect(page.getByText("Paused")).toBeHidden();
+    await page.waitForFunction(() => window.__game!.playing() && document.pointerLockElement !== null);
+  }
+});
+
+test("H swaps the list of controls for a small reminder, and back", async ({ page }) => {
+  await open(page);
+  const list = page.locator(".hints");
+  const reminder = page.getByText("Press H for help");
+  await expect(list).toBeVisible();
+  await expect(reminder).toBeHidden();
+  const full = (await list.boundingBox())!;
+  await page.keyboard.press("h");
+  await expect(list).toBeHidden();
+  await expect(reminder).toBeVisible();
+  const small = (await reminder.boundingBox())!;
+  expect(small.x).toBeCloseTo(full.x, 0);
+  expect(small.y + small.height).toBeCloseTo(full.y + full.height, 0);
+  expect(small.width).toBeLessThan(full.width);
+  await page.keyboard.press("h");
+  await expect(list).toBeVisible();
+  await expect(reminder).toBeHidden();
+});
+
 test("dash is twice as fast, then tired, then back to normal", async ({ page }) => {
   await open(page);
   await teleport(page, -6, 0.1, -30);
@@ -183,6 +217,25 @@ test("clears the jumping course, even while tired", async ({ page }) => {
   const s = await state(page);
   expect(s.feet[1]).toBeCloseTo(2, 1);
   expect(s.feet[2]).toBeGreaterThan(9.4);
+});
+
+test("dashing into a wall in mid-air does not shoot the hero upwards", async ({ page }) => {
+  await open(page);
+  for (const run of [0.1, 0.2, 0.3, 0.4]) {
+    // The big box at the end of the jumping course, from ground level.
+    await teleport(page, -9, 0.1, 31, Math.PI / 2);
+    await page.keyboard.down("Shift");
+    await page.keyboard.down("KeyW");
+    await advance(page, run);
+    await page.keyboard.down("Space");
+    let top = 0;
+    for (let i = 0; i < 24; i++) {
+      await advance(page, 0.05);
+      top = Math.max(top, (await state(page)).feet[1]);
+    }
+    for (const key of ["Space", "KeyW", "Shift"]) await page.keyboard.up(key);
+    expect(top).toBeLessThan(2.6);
+  }
 });
 
 test("falling in the sea brings the hero back to dry land", async ({ page }) => {

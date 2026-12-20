@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { advance, arrive, failOnProblems, hopTo, openStory, state, teleport, until, use, walkTo, type Save } from "./helpers";
+import { advance, arrive, beatMayor, bopToFriend, failOnProblems, hopTo, openStory, state, teleport, until, use, walkTo, type Save } from "./helpers";
 
 failOnProblems();
 
@@ -8,9 +8,9 @@ type Spot3 = [number, number, number];
 const BEFORE_WHISTLE = ["met:crumb", "bridge", "doorA", "blockB", "key:belfryKey", "open:doorC"];
 const WITH_WHISTLE = [...BEFORE_WHISTLE, "whistle", "chest:whistle"];
 
-test("the whole adventure can be played from start to finish, on foot", async ({ page }) => {
-  test.setTimeout(60_000);
-  await openStory(page);
+for (const difficulty of ["Relaxed", "Adventurous"] as const) test(`the whole adventure can be played from start to finish, on foot (${difficulty})`, async ({ page }) => {
+  test.setTimeout(90_000);
+  await openStory(page, undefined, difficulty);
 
   await test.step("village", async () => {
     await walkTo(page, 0, -30);
@@ -80,7 +80,10 @@ test("the whole adventure can be played from start to finish, on foot", async ({
     await until(page, "the platform is near", (s) => s.movers[0]![1] > -0.5 && s.movers[0]![2] < 52.2, 20);
     await walkTo(page, 0, 51.8, 3, 0.8);
     await until(page, "the platform is across", (s) => s.movers[0]![2] > 58.3, 12);
-    await walkTo(page, 0, 63);
+    await walkTo(page, 0, 62.5);
+    await page.keyboard.press("t");
+    await bopToFriend(page, "snoozle:door");
+    await until(page, "it has moved aside", (s) => s.enemies.find((e) => e.id === "snoozle:door")!.at[0] > 3.5, 8);
     await walkTo(page, 0, 67.3);
   });
 
@@ -98,7 +101,14 @@ test("the whole adventure can be played from start to finish, on foot", async ({
     await page.keyboard.press("t");
     await walkTo(page, 0, 80);
     await advance(page, 1.4);
-    await walkTo(page, 0, 89.8);
+  });
+
+  await test.step("the Mayor", async () => {
+    expect((await state(page)).goal).toContain("Mayor");
+    const naps = await beatMayor(page);
+    expect(naps, "a careful player should not need many naps").toBeLessThan(2);
+    await walkTo(page, 0, 91);
+    await walkTo(page, 0, 94.6);
     await use(page, "Ring the bell");
   });
 
@@ -141,7 +151,7 @@ test("starting a new game asks first", async ({ page }) => {
   await page.waitForFunction(() => window.__game?.ready());
   await page.getByRole("button", { name: "Start a new game" }).click();
   expect((await state(page)).treats).toBe(9);
-  await page.getByRole("button", { name: "Yes, replace my saved game" }).click();
+  await page.getByRole("button", { name: "Yes, start again" }).click();
   await page.waitForFunction(() => window.__game!.playing());
   const s = await state(page);
   expect([s.level, s.treats, s.flags]).toEqual(["saltwick", 0, []]);
@@ -261,6 +271,7 @@ test("no puzzle can be skipped by jumping over a wall", async ({ page }) => {
   const tries: { what: string; from: [number, number, number]; to: [number, number]; ok: (x: number, z: number) => boolean }[] = [
     { what: "from the key steps past the locked door", from: [-6, 2.4, 39.3], to: [-6, 60], ok: (_, z) => z < 42.5 },
     { what: "from the key steps out of the building", from: [-6, 2.4, 38.8], to: [-20, 38.8], ok: (x) => x > -8 },
+    { what: "over the sleeper in the doorway", from: [0, 0.1, 61.5], to: [0, 75], ok: (_, z) => z < 65.5 },
     { what: "around the glass", from: [0, 0.1, 74], to: [-5.6, 74], ok: (x) => x > -3.2 },
     { what: "from the chime past the last door", from: [5.5, 0.1, 75.5], to: [5.5, 95], ok: (_, z) => z < 82.5 },
     { what: "past the first block's door", from: [4.5, 2, 20.5], to: [4.5, 40], ok: (_, z) => z < 25.5 },
@@ -312,7 +323,7 @@ test("falling in the belfry gap puts you back on solid ground", async ({ page })
 });
 
 for (const { save, from, edge, to, shore, cushion } of [
-  { save: { level: "belfry", entry: "door", flags: BEFORE_WHISTLE } as Save, from: [0, 0.1, 44] as Spot3, edge: 49.3, to: 62, shore: 50.5, cushion: [3, 0.3, 45] as Spot3 },
+  { save: { level: "belfry", entry: "door", flags: [...BEFORE_WHISTLE, "friend:belfry:0"] } as Save, from: [0, 0.1, 44] as Spot3, edge: 49.3, to: 62, shore: 50.5, cushion: [3, 0.3, 45] as Spot3 },
   { save: { level: "saltwick" } as Save, from: [0, 0.4, 14] as Spot3, edge: 15.7, to: 34, shore: 17, cushion: [-2, 0.5, -30] as Spot3 },
 ]) {
   test(`nobody can get stuck on a sleeping platform in ${save.level}`, async ({ page }) => {
@@ -320,7 +331,7 @@ for (const { save, from, edge, to, shore, cushion } of [
     const stuck: string[] = [];
     for (const how of ["walk", "jump", "dash jump"]) {
       for (const late of [0, 0.15, 0.3]) {
-        await teleport(page, ...cushion); // Falling costs health, so rest between tries.
+        await teleport(page, ...cushion); // Back somewhere safe between tries.
         await advance(page, 0.5);
         await teleport(page, ...from, 0);
         await advance(page, 3.5); // Not tired any more.
@@ -365,7 +376,7 @@ test("talking and using things works with a gamepad", async ({ page }) => {
   await expect(page.getByText("Left button: Talk", { exact: false }).first()).toBeVisible();
   await tap(2);
   await expect(page.getByText("You must be Tumble", { exact: false })).toBeVisible();
-  for (let i = 0; i < 4; i++) await tap(2);
+  for (let i = 0; i < 8 && (await state(page)).talking; i++) await tap(2);
   const s = await state(page);
   expect([s.talking, s.flags]).toEqual([false, ["met:crumb"]]);
 });

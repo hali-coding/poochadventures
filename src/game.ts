@@ -49,6 +49,7 @@ export class Game {
   private playing = false;
   private ready = false;
   private frozen = false;
+  private failed = false;
   private showFps = false;
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
@@ -76,7 +77,7 @@ export class Game {
     document.addEventListener("visibilitychange", () => document.hidden && this.pause());
     window.addEventListener("pagehide", () => this.playing && this.save());
     window.addEventListener("keydown", (e) => {
-      if (e.code === "KeyH") this.hud.toggleHints();
+      if (e.code === "KeyH" && !e.repeat) this.hud.toggleHints();
       if (e.code === "F3") {
         e.preventDefault();
         this.showFps = !this.showFps;
@@ -89,6 +90,7 @@ export class Game {
   }
 
   fail(message: string): void {
+    this.failed = true;
     this.hud.showProblem(message);
   }
 
@@ -136,14 +138,23 @@ export class Game {
   private async startOver(): Promise<void> {
     this.progress = new Progress();
     this.tipsShown.clear();
+    this.hud.reset();
     this.hud.showLoading();
-    await this.enterLevel();
+    try {
+      await this.enterLevel();
+    } catch (error) {
+      console.error(error);
+      this.fail("The new game could not load. Your saved game is still there, so please try again.");
+      return;
+    }
     this.save();
     this.resume();
+    if (document.hidden) this.pause(); // The player switched tabs while it loaded.
   }
 
   private finish(): void {
     this.playing = false;
+    this.input.openMenu();
     this.input.releasePointer();
     this.hud.showEnding(this.progress.treats);
   }
@@ -171,13 +182,18 @@ export class Game {
     if (!this.playing || !this.ready) return;
     this.playing = false;
     this.save();
-    this.input.clear();
+    this.input.openMenu();
     this.input.releasePointer();
-    this.hud.showPause();
+    this.hud.showPause(!this.practising);
   }
 
   private frame(): void {
     const { session } = this;
+    if (this.failed) {
+      this.input.poll();
+      if (this.input.take("jump") && this.input.device === "gamepad") this.hud.pressButton();
+      return;
+    }
     // Keep showing the last picture behind the fade while a level loads.
     if (!this.ready || !session || this.frozen) return;
     const dt = Math.min(0.1, this.engine.getDeltaTime() / 1000);
@@ -186,11 +202,18 @@ export class Game {
 
     if (this.input.take("pause")) {
       if (this.playing) this.pause();
-      else this.resume();
+      else if (!this.hud.cancel()) this.resume();
     }
     if (!this.playing) {
-      // Gamepad players can start without reaching for the mouse.
-      if (this.input.device === "gamepad" && this.input.take("jump")) this.resume();
+      // Gamepad players can use the menu buttons without reaching for the mouse.
+      if (this.input.device === "gamepad") {
+        if (this.input.takeMenuMove()) this.hud.switchButton();
+        if (this.input.take("jump")) this.hud.pressButton();
+        if (!this.ready) return;
+      } else {
+        // The browser handles menu keys. Kept, they would count as gamepad presses later.
+        this.input.clearPresses();
+      }
       session.still();
       return;
     }

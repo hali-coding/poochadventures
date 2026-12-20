@@ -42,6 +42,15 @@ export const saltwick: LevelDef = {
     { at: [-29, 0, -14], size: [4, 1.3, 4], color: "coral" },
     { at: [-34, 0, -12], size: [4, 2.7, 4], color: "teal" },
     { at: [-36, 0, -17.5], size: [4.4, 4.1, 4.4], color: "cream" },
+    // Ledges too high to jump to. A friendly Huffmoth can help.
+    { at: [33, -1, -9], size: [4, 5.2, 4], color: "coral" },
+    { at: [15, 3, 58], size: [4, 5.7, 4], color: "teal" },
+    // A nook with treats inside, and somebody asleep in the doorway.
+    { at: [19.3, -0.5, 3], size: [1.8, 4.3, 0.8], color: "stone" },
+    { at: [24.7, -0.5, 3], size: [1.8, 4.3, 0.8], color: "stone" },
+    { at: [18.8, -0.5, 5.8], size: [0.8, 4.3, 5], color: "stone" },
+    { at: [25.2, -0.5, 5.8], size: [0.8, 4.3, 5], color: "stone" },
+    { at: [22, -0.5, 8.4], size: [7.2, 4.3, 0.8], color: "stone" },
     // Crates behind the bakery.
     { at: [19, 0, -31], size: [1.2, 1, 1.2], color: "wood", yaw: 0.3 },
     { at: [20.6, 0, -30.2], size: [1.2, 1, 1.2], color: "wood", yaw: -0.4 },
@@ -54,9 +63,15 @@ export const saltwick: LevelDef = {
     { x: 9, z: -2 },
     { x: -26, z: -46 },
   ],
+  huffmoths: [
+    { id: "huffmoth:hill", x: 26, z: -8, lift: { x: 29.7, z: -9 } },
+    { id: "huffmoth:tower", x: 11, z: 52, lift: { x: 11.7, z: 58 } },
+  ],
+  snoozles: [{ id: "snoozle:nook", x: 22, z: 3, yaw: Math.PI, aside: { x: 17.5, z: 0.5 } }],
   baskets: [
     { x: 3, z: -24 },
     { x: 5, z: 3 },
+    { x: 16, z: -3 },
   ],
   cushions: [
     { x: -4, z: -56, yaw: 0.2 },
@@ -82,6 +97,18 @@ export const saltwick: LevelDef = {
     { x: -38, z: 46 },
     { x: -8, z: 64 },
     { x: 8, z: 64 },
+    // Up on the Huffmoths' ledges.
+    { x: 32.3, y: 4.2, z: -9.7 },
+    { x: 33.7, y: 4.2, z: -9 },
+    { x: 33, y: 4.2, z: -8 },
+    { x: 14.3, y: 8.7, z: 57.3 },
+    { x: 15.7, y: 8.7, z: 58 },
+    { x: 15, y: 8.7, z: 59 },
+    // In the Snoozle's nook.
+    { x: 20.6, z: 6.4 },
+    { x: 22, z: 7 },
+    { x: 23.4, z: 6.4 },
+    { x: 22, z: 5.6 },
   ],
   trees: [
     { x: -9, z: -46, scale: 1.1 },
@@ -89,7 +116,7 @@ export const saltwick: LevelDef = {
     { x: -22, z: -54, scale: 1.25 },
     { x: 30, z: -50, scale: 1.1 },
     { x: -26, z: -22, scale: 1 },
-    { x: 27, z: -18, scale: 1.2 },
+    { x: 33, z: -22, scale: 1.2 },
     { x: -52, z: -22, scale: 1.1 },
     { x: 56, z: -14, scale: 1 },
     { x: 28, z: 6, scale: 1.15 },
