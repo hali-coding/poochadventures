@@ -24,3 +24,16 @@ updates:
       security:
         applies-to: security-updates
         patterns: ["*"]
+
+  # The actions used by the workflows, all in one pull request.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
