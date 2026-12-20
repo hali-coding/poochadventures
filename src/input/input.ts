@@ -1,0 +1,204 @@
+export type Action =
+  | "jump" | "dash" | "roll" | "lockOn" | "targetLeft" | "targetRight" | "recenter" | "pause";
+
+export type Device = "keyboard" | "gamepad";
+
+/** Plain data, so key rebinding can be added later without touching the rest. */
+const KEYS: Record<string, Action> = {
+  Space: "jump",
+  ShiftLeft: "dash",
+  ShiftRight: "dash",
+  KeyC: "roll",
+  KeyQ: "lockOn",
+  KeyZ: "targetLeft",
+  KeyX: "targetRight",
+  KeyR: "recenter",
+  KeyP: "pause",
+};
+
+/** Button numbers from the browser's standard gamepad layout. */
+const PAD_BUTTONS: Record<number, Action> = {
+  0: "jump",
+  1: "roll",
+  2: "dash",
+  7: "dash",
+  6: "lockOn",
+  4: "targetLeft",
+  5: "targetRight",
+  11: "recenter",
+  9: "pause",
+};
+
+const MOVE_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD"];
+const LOOK_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+const DEAD_ZONE = 0.18;
+
+export interface Stick {
+  x: number;
+  y: number;
+}
+
+/** Round dead zone, rescaled so movement starts gently at its edge. */
+export function applyDeadZone(x: number, y: number): Stick {
+  const len = Math.hypot(x, y);
+  if (len < DEAD_ZONE) return { x: 0, y: 0 };
+  const scaled = Math.min(1, (len - DEAD_ZONE) / (0.95 - DEAD_ZONE));
+  return { x: (x / len) * scaled, y: (y / len) * scaled };
+}
+
+export class Input {
+  device: Device = "keyboard";
+  onAnyPress: () => void = () => {};
+  onPointerReleased: () => void = () => {};
+
+  private readonly keys = new Set<string>();
+  private readonly pressed = new Set<Action>();
+  private padHeld = new Set<Action>();
+  private padMove: Stick = { x: 0, y: 0 };
+  private padLook: Stick = { x: 0, y: 0 };
+  private mouse: Stick = { x: 0, y: 0 };
+  private stickFlicked = false;
+  private dashLatched = false;
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    window.addEventListener("keydown", (e) => {
+      const action = KEYS[e.code];
+      if (action || LOOK_KEYS.includes(e.code)) {
+        // Leave Space and the arrows alone while a menu control has focus.
+        if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement)) e.preventDefault();
+      }
+      if (e.repeat) return;
+      this.device = "keyboard";
+      this.keys.add(e.code);
+      if (action) this.pressed.add(action);
+      if (e.code === "Escape") this.pressed.add("pause");
+      this.onAnyPress();
+    });
+    window.addEventListener("keyup", (e) => this.keys.delete(e.code));
+    window.addEventListener("blur", () => this.clear());
+    canvas.addEventListener("pointerdown", (e) => {
+      this.device = "keyboard";
+      if (e.button === 1) {
+        e.preventDefault();
+        this.pressed.add("lockOn");
+      }
+      this.onAnyPress();
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (document.pointerLockElement !== canvas) return;
+      this.mouse.x += e.movementX;
+      this.mouse.y += e.movementY;
+    });
+    canvas.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        this.pressed.add(e.deltaY > 0 ? "targetRight" : "targetLeft");
+      },
+      { passive: false },
+    );
+    document.addEventListener("pointerlockchange", () => {
+      if (document.pointerLockElement !== canvas) this.onPointerReleased();
+    });
+  }
+
+  capturePointer(): void {
+    // Can be refused, for example straight after Escape. The game works without it.
+    try {
+      const request = this.canvas.requestPointerLock() as Promise<void> | undefined;
+      request?.catch(() => {});
+    } catch {
+      // Not supported here.
+    }
+  }
+
+  releasePointer(): void {
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  clear(): void {
+    this.keys.clear();
+    this.pressed.clear();
+    this.dashLatched = false;
+    this.mouse = { x: 0, y: 0 };
+  }
+
+  /** Call once per rendered frame. */
+  poll(): void {
+    const pad = navigator.getGamepads().find((p) => p?.connected && p.mapping === "standard");
+    const held = new Set<Action>();
+    if (!pad) {
+      this.padHeld = held;
+      this.padMove = this.padLook = { x: 0, y: 0 };
+      return;
+    }
+    let newPress = false;
+    for (const [index, action] of Object.entries(PAD_BUTTONS)) {
+      const button = pad.buttons[Number(index)];
+      if (button && (button.pressed || button.value > 0.4)) held.add(action);
+    }
+    for (const action of held) {
+      if (this.padHeld.has(action)) continue;
+      this.pressed.add(action);
+      newPress = true;
+    }
+    this.padHeld = held;
+    this.padMove = applyDeadZone(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
+    this.padLook = applyDeadZone(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
+    if (newPress || this.padMove.x || this.padMove.y || this.padLook.x || this.padLook.y) this.device = "gamepad";
+    if (newPress) this.onAnyPress();
+
+    // While locked on, flicking the right stick changes target.
+    const flick = Math.abs(this.padLook.x) > 0.7;
+    if (flick && !this.stickFlicked) this.flick = this.padLook.x > 0 ? 1 : -1;
+    this.stickFlicked = flick;
+  }
+
+  private flick: -1 | 0 | 1 = 0;
+
+  takeFlick(): -1 | 0 | 1 {
+    const f = this.flick;
+    this.flick = 0;
+    return f;
+  }
+
+  /** True once for each press. */
+  take(action: Action): boolean {
+    return this.pressed.delete(action);
+  }
+
+  held(action: Action): boolean {
+    if (this.padHeld.has(action)) return true;
+    for (const code of this.keys) if (KEYS[code] === action) return true;
+    return false;
+  }
+
+  /** Dash as hold or, if the player prefers, tap to start and tap to stop. */
+  dashHeld(toggle: boolean, canDash: boolean): boolean {
+    const tapped = this.take("dash");
+    if (!toggle) return this.held("dash");
+    if (tapped) this.dashLatched = canDash && !this.dashLatched;
+    else if (!canDash) this.dashLatched = false;
+    return this.dashLatched;
+  }
+
+  /** x is right, y is forward; length is at most 1. */
+  move(): Stick {
+    const [up, left, down, right] = MOVE_KEYS.map((k) => (this.keys.has(k) ? 1 : 0)) as [number, number, number, number];
+    const x = right - left + this.padMove.x;
+    const y = up - down - this.padMove.y;
+    const len = Math.max(1, Math.hypot(x, y));
+    return { x: x / len, y: y / len };
+  }
+
+  /** Camera turn in radians since the last call. */
+  takeLook(dt: number): Stick {
+    const [up, down, left, right] = LOOK_KEYS.map((k) => (this.keys.has(k) ? 1 : 0)) as [number, number, number, number];
+    const look = {
+      x: this.mouse.x * 0.0026 + (this.padLook.x * 2.9 + (right - left) * 2.2) * dt,
+      y: this.mouse.y * 0.0022 + (this.padLook.y * 2 + (down - up) * 1.5) * dt,
+    };
+    this.mouse = { x: 0, y: 0 };
+    return look;
+  }
+}
