@@ -1,5 +1,27 @@
+# Installed packages and build output
 node_modules/
 dist/
+.vite/
+*.tsbuildinfo
+
+# Test output
 test-results/
 playwright-report/
+blob-report/
+coverage/
+
+# Secrets and personal settings
+.env
+.env.*
+!.env.example
+*.local
+.claude/settings.local.json
+
+# Logs, editors and operating systems
 *.log
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db

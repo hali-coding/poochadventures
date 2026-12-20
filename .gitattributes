@@ -1,0 +1,16 @@
+# The same line endings on every computer.
+* text=auto eol=lf
+
+# Never change these. Models, pictures, sound and fonts arrive with the final art.
+*.glb binary
+*.bin binary
+*.wasm binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.ktx2 binary
+*.mp3 binary
+*.ogg binary
+*.wav binary
+*.woff2 binary
