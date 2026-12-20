@@ -36,6 +36,10 @@ export class HeroController {
   readonly stamina = new Stamina();
   readonly combo = new Combo();
   blocking = false;
+  /** Where the player is steering, even if something is in the way. */
+  readonly wish = { x: 0, z: 0 };
+  /** Set while pushing something heavy: walk exactly like this. */
+  pace: { x: number; z: number } | null = null;
   napping = false;
   /** Seconds left of being knocked off balance. */
   staggered = 0;
@@ -172,11 +176,17 @@ export class HeroController {
     const wantX = intent.x;
     const wantZ = intent.z;
     const want = Math.min(1, Math.hypot(wantX, wantZ));
+    this.wish.x = wantX;
+    this.wish.z = wantZ;
 
     this.updateStamina(dt, intent.dashHeld && !intent.blockHeld && intent.aimYaw === null, want > 0.2);
     this.updateRoll(dt, intent, want);
     this.updateCombat(dt, intent);
     this.steer(dt, wantX, wantZ, want, intent.aimYaw !== null);
+    if (this.pace && this.grounded && !this.rolling) {
+      this.velocity.x = this.pace.x;
+      this.velocity.z = this.pace.z;
+    }
     this.turn(dt, intent, want);
 
     this.jumps.update(dt, intent.jumpPressed, this.grounded);

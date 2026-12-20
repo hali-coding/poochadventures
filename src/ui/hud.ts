@@ -16,7 +16,9 @@ const HINTS: Record<Device, [string, string][]> = {
     ["Hold Shift", "Dash"],
     ["Click / F", "Bop"],
     ["Right click / V", "Block"],
+    ["E", "Talk or use"],
     ["E (hold to aim)", "Throw ball"],
+    ["T", "Echo Whistle"],
     ["C", "Roll"],
     ["Q", "Lock on"],
     ["Z / X", "Change target"],
@@ -31,7 +33,9 @@ const HINTS: Record<Device, [string, string][]> = {
     ["Right trigger", "Dash"],
     ["Left button", "Bop"],
     ["Right bumper", "Block"],
+    ["Left button", "Talk or use"],
     ["Left bumper (hold)", "Throw ball"],
+    ["Top button", "Echo Whistle"],
     ["Right button", "Roll"],
     ["Left trigger", "Lock on"],
     ["Flick right stick", "Change target"],
@@ -73,6 +77,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text 
 export class Hud {
   onPlay: () => void = () => {};
   onSettings: () => void = () => {};
+  onStartOver: () => void = () => {};
 
   private readonly hints = el("dl", "hints");
   private readonly ring = el("div", "ring");
@@ -85,6 +90,14 @@ export class Hud {
   private readonly health = el("div", "health");
   private readonly ballCount = el("span");
   private readonly treatCount = el("span");
+  private readonly found = el("div", "count");
+  private readonly goal = el("div", "goal");
+  private readonly prompt = el("div", "prompt");
+  private readonly dialogue = el("div", "dialogue");
+  private readonly speaker = el("strong");
+  private readonly speech = el("p");
+  private readonly next = el("span", "next");
+  private readonly startOver = el("button", "quiet", "Start a new game");
   private readonly toastBox = el("div", "toast");
   private toastTimer = 0;
   private readonly bubbles: HTMLDivElement[] = [];
@@ -118,7 +131,15 @@ export class Hud {
       item.append(count);
       counts.append(item);
     }
-    this.stats.append(this.health, counts);
+    this.found.hidden = true;
+    counts.append(this.found);
+    this.stats.append(this.health, counts, this.goal);
+    this.prompt.hidden = true;
+    this.dialogue.hidden = true;
+    this.dialogue.setAttribute("role", "status");
+    this.dialogue.append(this.speaker, this.speech, this.next);
+    this.startOver.hidden = true;
+    this.startOver.addEventListener("click", () => this.confirmStartOver());
     this.toastBox.setAttribute("role", "status");
 
     this.buildDifficulty(settings);
@@ -127,11 +148,11 @@ export class Hud {
     const panel = el("div", "panel");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
-    panel.append(this.title, this.message, this.form, this.play);
+    panel.append(this.title, this.message, this.form, this.play, this.startOver);
     this.panelWrap.append(panel);
     this.play.addEventListener("click", () => this.onPlay());
     root.append(
-      this.hints, this.stats, this.ring, this.marker, this.bubbleLayer, this.toastBox, this.fps, this.fade, this.panelWrap,
+      this.hints, this.stats, this.ring, this.marker, this.bubbleLayer, this.prompt, this.dialogue, this.toastBox, this.fps, this.fade, this.panelWrap,
     );
   }
 
@@ -191,15 +212,20 @@ export class Hud {
   }
 
   showLoading(): void {
-    this.panel("Pooch Adventures", "Getting the paddock ready…", "Loading…", false);
+    this.panel("Pooch Adventures", "Getting everything ready…", "Loading…", false);
     this.play.disabled = true;
     this.form.hidden = true;
   }
 
-  showStart(): void {
+  showStart(saved: boolean): void {
+    if (saved) {
+      this.panel("Pooch Adventures", "Welcome back! Tumble is ready when you are.", "Continue", false);
+      this.startOver.hidden = false;
+      return;
+    }
     this.panel(
       "Pooch Adventures",
-      "Meet Tumble, the fastest greyhound in the hills. Some greedy Grabbits have moved into the paddock. Bop the bad mood out of them, or throw a tennis ball and slip past!",
+      "Meet Tumble, the fastest greyhound in the hills. The bell of Saltwick has gone quiet, and everyone's bad habits have got out of hand. Can you cheer them up and ring it again?",
       "Play",
       false,
     );
@@ -207,6 +233,23 @@ export class Hud {
 
   showPause(): void {
     this.panel("Paused", "Take your time. Tumble will wait right here.", "Keep playing", true);
+  }
+
+  showEnding(treats: number): void {
+    this.panel("You did it!", `The bell rings again, and Tumble found ${treats} treats along the way. Thank you for playing!`, "Keep exploring", false);
+    this.form.hidden = true;
+  }
+
+  /** Starting over replaces the saved game, so ask first. */
+  private confirmStartOver(): void {
+    if (this.startOver.dataset.sure) {
+      delete this.startOver.dataset.sure;
+      this.onStartOver();
+      return;
+    }
+    this.startOver.dataset.sure = "yes";
+    this.startOver.textContent = "Yes, replace my saved game";
+    this.message.textContent = "Start again from the beginning? Your saved game will be replaced.";
   }
 
   showProblem(text: string): void {
@@ -220,6 +263,9 @@ export class Hud {
     this.message.textContent = message;
     this.play.textContent = button;
     this.play.disabled = false;
+    this.startOver.hidden = true;
+    this.startOver.textContent = "Start a new game";
+    delete this.startOver.dataset.sure;
     this.form.hidden = false;
     this.more.hidden = !settings;
     this.panelWrap.hidden = false;
@@ -256,8 +302,8 @@ export class Hud {
     if (at) this.marker.style.transform = `translate(${at.x - 32}px, ${at.y - 32}px)`;
   }
 
-  setStats(health: number, max: number, balls: number, carry: number, treats: number): void {
-    const key = [health, max, balls, carry, treats].join();
+  setStats(health: number, max: number, balls: number, carry: number, treats: number, keys: number, whistle: boolean): void {
+    const key = [health, max, balls, carry, treats, keys, whistle].join();
     if (key === this.lastStats) return;
     this.lastStats = key;
     if (this.health.childElementCount !== max) this.health.innerHTML = PIP.repeat(max);
@@ -265,6 +311,29 @@ export class Hud {
     this.health.setAttribute("aria-label", `Health: ${health} of ${max}`);
     this.ballCount.textContent = `${balls} / ${carry}`;
     this.treatCount.textContent = String(treats);
+    const extras = [keys > 0 ? `Key × ${keys}` : "", whistle ? "Whistle" : ""].filter(Boolean);
+    this.found.hidden = extras.length === 0;
+    this.found.textContent = extras.join("  ·  ");
+  }
+
+  setGoal(text: string): void {
+    if (this.goal.textContent !== text) this.goal.textContent = text;
+  }
+
+  setPrompt(text: string | null): void {
+    this.prompt.hidden = text === null;
+    if (text !== null && this.prompt.textContent !== text) this.prompt.textContent = text;
+  }
+
+  showDialogue(name: string, text: string, next: string): void {
+    this.dialogue.hidden = false;
+    this.speaker.textContent = name;
+    this.speech.textContent = text;
+    this.next.textContent = next;
+  }
+
+  hideDialogue(): void {
+    this.dialogue.hidden = true;
   }
 
   /** A short message at the top of the screen. */

@@ -88,6 +88,8 @@ export const TUNING = {
     basketRefill: 4,
   },
 
+  whistle: { range: 13, time: 0.9 },
+
   grabbit: {
     radius: 0.42,
     sightRange: 8,

@@ -4,7 +4,7 @@ import { advance, failOnProblems, open, state, teleport } from "./helpers";
 failOnProblems();
 
 test("starts, runs smoothly and responds to real key presses", async ({ page }) => {
-  await page.goto("/?debug");
+  await page.goto("/?debug&level=arena");
   await page.waitForFunction(() => window.__game?.ready());
   await page.getByRole("button", { name: "Play" }).click();
   await page.waitForTimeout(500);
@@ -18,7 +18,7 @@ test("starts, runs smoothly and responds to real key presses", async ({ page }) 
 });
 
 test("pauses and resumes", async ({ page }) => {
-  await page.goto("/?debug");
+  await page.goto("/?debug&level=arena");
   await page.waitForFunction(() => window.__game?.ready());
   await page.getByRole("button", { name: "Play" }).click();
   await page.waitForTimeout(200);
@@ -305,7 +305,7 @@ test("plays with a gamepad", async ({ page }) => {
       },
       [axes, buttons],
     );
-  await page.goto("/?debug");
+  await page.goto("/?debug&level=arena");
   await page.waitForFunction(() => window.__game?.ready());
   await set([0, 0, 0, 0], [0]); // Start with the bottom button.
   await page.waitForFunction(() => window.__game!.playing());
@@ -321,7 +321,7 @@ test("plays with a gamepad", async ({ page }) => {
 
 test("holds 60 frames a second at 1080p", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto("/?debug");
+  await page.goto("/?debug&level=arena");
   await page.waitForFunction(() => window.__game?.ready());
   await page.getByRole("button", { name: "Play" }).click();
   await page.keyboard.down("KeyW");

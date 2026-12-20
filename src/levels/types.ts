@@ -8,6 +8,8 @@ export interface HillDef {
   z: number;
   radius: number;
   height: number;
+  /** Share of the radius that is flat on top, 0 to 1. */
+  flat?: number;
 }
 
 export interface BoxDef {
@@ -26,23 +28,102 @@ export interface MoverDef extends BoxDef {
   travel: Vec3;
   /** Seconds for a full there-and-back trip. */
   period: number;
+  /** Sleeps out of sight below until this flag is set. */
+  wakes?: string;
 }
 
+/** A water-filled trench running east to west across the island. */
+export interface ChannelDef {
+  z: number;
+  halfWidth: number;
+  depth: number;
+}
+
+/** A spot on the ground. `y` is only needed when standing on something. */
+export interface Spot {
+  x: number;
+  z: number;
+  y?: number;
+}
+
+export interface HouseDef extends Spot {
+  yaw: number;
+  size: Vec3;
+  wall: Palette;
+  roof: string;
+}
+
+export type NpcId = "crumb" | "nettie" | "pip";
+
+export interface DoorDef extends Spot {
+  id: string;
+  size: Vec3;
+  yaw?: number;
+  /** Opens once all these signals are on. */
+  needs?: readonly string[];
+  /** Opens with a key instead. */
+  locked?: boolean;
+}
+
+/** Something to stand on. Sticky plates stay down. */
+export interface PlateDef extends Spot {
+  signal: string;
+  sticky: boolean;
+}
+
+/** A block on a rail, so it can never be pushed somewhere useless. */
+export interface BlockDef extends Spot {
+  size: number;
+  axis: "x" | "z";
+  travel: number;
+  /** Set for good once the block reaches the end of its rail. */
+  signal: string;
+}
+
+export interface PortalDef extends Spot {
+  radius: number;
+  to: LevelId;
+  entry: string;
+}
+
+export type LevelId = "arena" | "saltwick" | "belfry";
+
 export interface LevelDef {
+  id: LevelId;
   name: string;
   /** Side length of the square ground. */
   size: number;
   spawn: Vec3;
   spawnYaw: number;
+  /** No island, sea or sky: the floor is made of boxes. */
+  indoor?: boolean;
+  /** Other places to arrive, by name. */
+  entries?: Readonly<Record<string, { at: Vec3; yaw: number }>>;
+  channels?: readonly ChannelDef[];
+  houses?: readonly HouseDef[];
+  tower?: Spot;
+  npcs?: readonly (Spot & { id: NpcId; yaw: number })[];
+  signs?: readonly (Spot & { yaw: number; text: string })[];
+  doors?: readonly DoorDef[];
+  plates?: readonly PlateDef[];
+  blocks?: readonly BlockDef[];
+  /** Ring when the Echo Whistle sounds nearby. */
+  chimes?: readonly (Spot & { signal: string })[];
+  /** Cracked glass that the Echo Whistle shatters. */
+  glass?: readonly (Spot & { signal: string; size: Vec3 })[];
+  chests?: readonly (Spot & { id: string; yaw: number; gives: "whistle" | "treats" })[];
+  keys?: readonly (Spot & { id: string })[];
+  portals?: readonly PortalDef[];
+  bell?: Spot;
   hills: readonly HillDef[];
   boxes: readonly BoxDef[];
   movers: readonly MoverDef[];
   /** Practice posts that can be locked on to. */
   posts: readonly { x: number; z: number }[];
-  grabbits: readonly { x: number; z: number }[];
-  baskets: readonly { x: number; z: number }[];
+  grabbits: readonly Spot[];
+  baskets: readonly Spot[];
   /** Cosy cushions where the hero wakes up after a nap. */
-  cushions: readonly { x: number; z: number; yaw: number }[];
-  treats: readonly { x: number; z: number }[];
+  cushions: readonly (Spot & { yaw: number })[];
+  treats: readonly Spot[];
   trees: readonly { x: number; z: number; scale: number }[];
 }

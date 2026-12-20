@@ -259,6 +259,17 @@ export class GrabbitBrain {
     this.enter("recover", G.blockedTime);
   }
 
+  /** Already a friend, from a saved game. */
+  befriend(): void {
+    this.enter("friendly");
+  }
+
+  /** The whistle makes it jump and forget what it was doing. */
+  startled(): void {
+    if (this.cheeredUp || this.distracted) return;
+    this.enter("stunned", G.stunTime * 2.5);
+  }
+
   /** Back home after the hero naps. Friends stay friends. */
   reset(): void {
     if (this.cheeredUp) return;

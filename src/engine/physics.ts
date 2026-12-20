@@ -19,6 +19,8 @@ export interface RayHit {
   body: PhysicsBody | undefined;
 }
 
+let havokModule: ReturnType<typeof HavokPhysics> | null = null;
+
 /** Owns the Havok world. Stepped by the game's fixed loop, never by rendering. */
 export class Physics {
   private readonly rayResult = new PhysicsRaycastResult();
@@ -37,7 +39,8 @@ export class Physics {
   }
 
   static async create(scene: Scene, probeRadius: number): Promise<Physics> {
-    const havok = await HavokPhysics({ locateFile: () => wasmUrl });
+    havokModule ??= HavokPhysics({ locateFile: () => wasmUrl }); // Loaded once, shared by every level.
+    const havok = await havokModule;
     const plugin = new HavokPlugin(true, havok);
     scene.enablePhysics(new Vector3(0, -24, 0), plugin);
     scene.physicsEnabled = false; // No automatic stepping inside scene.render().

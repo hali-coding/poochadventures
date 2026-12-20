@@ -62,7 +62,7 @@ export class TennisBalls {
     this.shape.filterMembershipMask = LAYER_BALL;
     this.shape.filterCollideMask = LAYER_WORLD;
     this.shape.material = { friction: 0.7, restitution: 0.62 };
-    for (const b of def.baskets) this.buildBasket(b.x, groundAt(b.x, b.z), b.z);
+    for (const b of def.baskets) this.buildBasket(b.x, b.y ?? groundAt(b.x, b.z), b.z);
 
     const dotMaterial = matte(scene, "#fffbe8", 0.5);
     for (let i = 0; i < 14; i++) {

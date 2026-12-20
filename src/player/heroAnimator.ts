@@ -20,6 +20,8 @@ export interface HeroMotion {
   hurt: boolean;
   napping: boolean;
   aiming: boolean;
+  pushing: boolean;
+  whistling: boolean;
 }
 
 const REST = {
@@ -113,6 +115,8 @@ export class HeroAnimator {
     if (tired && !busy) this.addTired(goal);
     if (!busy && m.swing) this.addSwing(goal, m.swing.stage, m.swing.progress);
     else if (!busy && m.blocking) this.addBlock(goal);
+    else if (!busy && m.whistling) this.addWhistle(goal);
+    else if (!busy && m.pushing) this.addPush(goal);
     else if (!busy && (m.aiming || this.throwing < 1)) this.addThrow(goal);
     goal.tilt += clamp(-m.turnRate * 0.035 * Math.min(1.6, m.speed / TUNING.move.runSpeed), -0.3, 0.3);
 
@@ -264,6 +268,24 @@ export class HeroAnimator {
     g.kneeL += 0.3;
     g.kneeR += 0.3;
     g.legOut += 0.12;
+  }
+
+  private addPush(g: Pose): void {
+    g.armLX = g.armRX = -1.5;
+    g.elbowL = g.elbowR = -0.15;
+    g.armOut = 0.05;
+    g.lean = 0.4;
+    g.headPitch = -0.2;
+  }
+
+  private addWhistle(g: Pose): void {
+    g.armLX = g.armRX = -1.15;
+    g.elbowL = g.elbowR = -1.75;
+    g.armOut = -0.12;
+    g.headPitch = -0.15;
+    g.chest = -0.12;
+    g.lid = 0.85;
+    g.earDrop = -0.3;
   }
 
   private addThrow(g: Pose): void {

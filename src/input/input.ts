@@ -1,6 +1,6 @@
 export type Action =
   | "jump" | "dash" | "roll" | "lockOn" | "targetLeft" | "targetRight" | "recenter" | "pause"
-  | "bop" | "block" | "throw";
+  | "bop" | "block" | "throw" | "whistle";
 
 export type Device = "keyboard" | "gamepad";
 
@@ -18,6 +18,7 @@ const KEYS: Record<string, Action> = {
   KeyF: "bop",
   KeyV: "block",
   KeyE: "throw",
+  KeyT: "whistle",
 };
 
 const MOUSE: Record<number, Action> = { 0: "bop", 1: "lockOn", 2: "block" };
@@ -27,6 +28,7 @@ const PAD_BUTTONS: Record<number, Action> = {
   0: "jump",
   1: "roll",
   2: "bop",
+  3: "whistle",
   7: "dash",
   6: "lockOn",
   4: "throw",
@@ -68,6 +70,7 @@ export class Input {
   private mouse: Stick = { x: 0, y: 0 };
   private stickFlicked = false;
   private dashLatched = false;
+  private wantsPointer = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     window.addEventListener("keydown", (e) => {
@@ -81,12 +84,14 @@ export class Input {
       this.keys.add(e.code);
       if (action) this.pressed.add(action);
       if (e.code === "Escape") this.pressed.add("pause");
+      else if (this.wantsPointer && action !== "pause") this.capturePointer(0);
       this.onAnyPress();
     });
     window.addEventListener("keyup", (e) => this.keys.delete(e.code));
     window.addEventListener("blur", () => this.clear());
     canvas.addEventListener("pointerdown", (e) => {
       this.device = "keyboard";
+      if (this.wantsPointer) this.capturePointer(0);
       const action = MOUSE[e.button];
       if (action) {
         e.preventDefault();
@@ -118,18 +123,33 @@ export class Input {
     });
   }
 
-  capturePointer(): void {
-    // Can be refused, for example straight after Escape. The game works without it.
+  /**
+   * Asks the browser to capture the mouse. Chrome can refuse, most often just
+   * after Escape, so keep asking for a while. `wantsPointer` also makes the next
+   * click or key press try again, so play never carries on with a loose mouse.
+   */
+  capturePointer(tries = 5): void {
+    this.wantsPointer = true;
+    if (document.pointerLockElement === this.canvas) return;
+    const retry = (): void => {
+      if (tries > 0) window.setTimeout(() => this.wantsPointer && this.capturePointer(tries - 1), 400);
+    };
     try {
       const request = this.canvas.requestPointerLock() as Promise<void> | undefined;
-      request?.catch(() => {});
+      request?.catch(retry);
     } catch {
-      // Not supported here.
+      retry();
     }
   }
 
   releasePointer(): void {
+    this.wantsPointer = false;
     if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  /** Forget presses, but keep what is held. */
+  clearPresses(): void {
+    this.pressed.clear();
   }
 
   clear(): void {

@@ -33,13 +33,86 @@ export async function until(page: Page, what: string, test: (s: State) => boolea
   throw new Error(`Timed out waiting until ${what}: ${JSON.stringify((await state(page)).grabbits)}`);
 }
 
-/** Opens the game and stops real time, so tests give the same result every run. */
+/** Opens the practice paddock and stops real time, so tests give the same result every run. */
 export async function open(page: Page): Promise<void> {
-  await page.goto("/?debug");
+  await begin(page, "/?debug&level=arena");
+}
+
+export interface Save {
+  level: "saltwick" | "belfry";
+  entry?: string;
+  flags?: string[];
+  keys?: number;
+  treats?: number;
+  cushion?: number;
+}
+
+/** Opens the adventure, from the beginning or from a saved game. */
+export async function openStory(page: Page, save?: Save): Promise<void> {
+  if (save) {
+    const { level, entry = null, cushion = null, flags = [], keys = 0, treats = 0 } = save;
+    const json = JSON.stringify({ version: 1, balls: 0, treats, keys, flags, place: { level, entry, cushion } });
+    // Only if there is none yet, so that reloading keeps what the game saved.
+    await page.addInitScript((s) => localStorage.getItem("pooch-save-v1") ?? localStorage.setItem("pooch-save-v1", s), json);
+  }
+  await begin(page, "/?debug", save ? "Continue" : "Play");
+  expect((await state(page)).level).toBe(save?.level ?? "saltwick");
+}
+
+async function begin(page: Page, url: string, button = "Play"): Promise<void> {
+  await page.goto(url);
   await page.waitForFunction(() => window.__game?.ready());
-  await page.getByRole("button", { name: "Play" }).click();
+  await page.getByRole("button", { name: button, exact: true }).click();
   await page.waitForFunction(() => window.__game!.playing());
   await page.evaluate(() => window.__game!.freeze());
+}
+
+/** Walks to a spot as a player would, with no teleporting. */
+export async function walkTo(page: Page, x: number, z: number, limit = 20, near = 0.35): Promise<void> {
+  const end = await page.evaluate(
+    ([x, z, limit, near]) => {
+      const g = window.__game!;
+      const gap = () => {
+        const { feet } = g.state();
+        return Math.hypot(feet[0] - x!, feet[2] - z!);
+      };
+      g.steer({ x: x!, z: z! });
+      let t = 0;
+      for (; t < limit! && gap() > near! && !g.state().leaving; t += 1 / 20) g.advance(1 / 20);
+      g.steer(null);
+      const s = g.state();
+      return { ok: s.leaving || gap() <= near!, feet: s.feet };
+    },
+    [x, z, limit, near],
+  );
+  expect(end.ok, `never reached ${x}, ${z}; got to ${end.feet.map((n) => n.toFixed(1))}`).toBe(true);
+}
+
+/** Jumps on the way to a spot. */
+export async function hopTo(page: Page, x: number, z: number): Promise<void> {
+  await page.evaluate(([x, z]) => window.__game!.steer({ x: x!, z: z! }), [x, z]);
+  await page.keyboard.down("Space");
+  await advance(page, 0.3);
+  await page.keyboard.up("Space");
+  await walkTo(page, x, z, 4);
+  await until(page, "landed", (s) => s.grounded, 2);
+}
+
+/** Uses whatever is on offer, checks that it is the right thing, and reads to the end. */
+export async function use(page: Page, label: string): Promise<void> {
+  expect((await state(page)).offer).toBe(label);
+  await page.keyboard.press("e");
+  await advance(page, 0.05);
+  for (let i = 0; i < 12 && (await state(page)).talking; i++) {
+    await page.keyboard.press("e");
+    await advance(page, 0.05);
+  }
+  expect((await state(page)).talking).toBe(false);
+}
+
+/** Waits for the next level after walking into a doorway. */
+export async function arrive(page: Page, level: string): Promise<void> {
+  await page.waitForFunction((l) => window.__game!.ready() && window.__game!.state().level === l, level);
 }
 
 /** Fails any test that logs an error or warning in the browser. */

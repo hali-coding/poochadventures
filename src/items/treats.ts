@@ -12,6 +12,8 @@ interface Treat {
   velocity: Vector3;
   age: number;
   resting: boolean;
+  /** Place in the level's list, so a found treat stays found. */
+  id: number | null;
 }
 
 /** A chunky biscuit: a bar with four knobs. */
@@ -42,23 +44,25 @@ export class Treats {
   constructor(
     private readonly scene: Scene,
     def: LevelDef,
-    private readonly groundAt: (x: number, z: number) => number,
+    private readonly floorAt: (x: number, y: number, z: number) => number,
     private readonly addCaster: (mesh: AbstractMesh) => void,
+    isFound: (id: number) => boolean,
+    private readonly onFound: (id: number) => void,
   ) {
-    for (const t of def.treats) {
-      this.add(new Vector3(t.x, groundAt(t.x, t.z), t.z), Vector3.Zero(), true);
-    }
+    def.treats.forEach((t, id) => {
+      if (!isFound(id)) this.add(new Vector3(t.x, t.y ?? floorAt(t.x, 12, t.z), t.z), Vector3.Zero(), true, id);
+    });
   }
 
   get count(): number {
     return this.items.length;
   }
 
-  private add(at: Vector3, velocity: Vector3, resting: boolean): void {
+  private add(at: Vector3, velocity: Vector3, resting: boolean, id: number | null = null): void {
     const root = makeTreat(this.scene, this.addCaster);
     root.position.copyFrom(at);
     if (resting) root.position.y += 0.45;
-    this.items.push({ root, velocity, age: resting ? 9 : 0, resting });
+    this.items.push({ root, velocity, age: resting ? 9 : 0, resting, id });
   }
 
   /** Pops treats out in a ring. */
@@ -81,7 +85,7 @@ export class Treats {
       if (!t.resting) {
         t.velocity.y -= 18 * dt;
         p.addInPlace(t.velocity.scale(dt));
-        const floor = this.groundAt(p.x, p.z) + 0.45;
+        const floor = this.floorAt(p.x, p.y, p.z) + 0.45;
         if (t.velocity.y < 0 && p.y <= floor) {
           p.y = floor;
           t.resting = true;
@@ -92,6 +96,7 @@ export class Treats {
       const near = Math.hypot(p.x - hero.x, p.z - hero.z) < 0.95 && Math.abs(p.y - 0.6 - hero.y) < 1.5;
       if (near && t.age > 0.6) {
         t.root.dispose();
+        if (t.id !== null) this.onFound(t.id);
         this.items.splice(i, 1);
         collected++;
       }

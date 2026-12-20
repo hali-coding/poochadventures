@@ -30,7 +30,7 @@ export class Cushions {
   ) {
     this.all = def.cushions.map((c) => {
       const root = new TransformNode("cushion", scene);
-      root.position.set(c.x, groundAt(c.x, c.z), c.z);
+      root.position.set(c.x, c.y ?? groundAt(c.x, c.z), c.z);
       root.rotation.y = c.yaw;
       const add = (mesh: Mesh, hex: string, x: number, y: number, z: number, parent = root): Mesh => {
         mesh.parent = parent;
@@ -70,6 +70,15 @@ export class Cushions {
       return true;
     }
     return false;
+  }
+
+  /** Picks up where a saved game left off. */
+  restore(index: number | null): void {
+    this.current = index === null ? null : (this.all[index] ?? null);
+  }
+
+  get currentIndex(): number | null {
+    return this.current ? this.all.indexOf(this.current) : null;
   }
 
   /** Whether the hero is on the current cushion. */

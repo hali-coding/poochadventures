@@ -8,24 +8,22 @@ import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { PhysicsMotionType } from "@babylonjs/core/Physics/v2/IPhysicsEnginePlugin";
-import { PhysicsBody } from "@babylonjs/core/Physics/v2/physicsBody";
 import {
   PhysicsShapeBox,
   PhysicsShapeCylinder,
   PhysicsShapeMesh,
-  type PhysicsShape,
 } from "@babylonjs/core/Physics/v2/physicsShape";
 import type { Scene } from "@babylonjs/core/scene";
 import type { Target } from "../camera/lockOn";
-import { LAYER_WORLD } from "../engine/physics";
 import { matte, roundedBox, surface } from "../engine/shapes";
 import type { BoxDef, LevelDef, Palette } from "../levels/types";
 import { clamp } from "../rules/math";
 import { Mover } from "./mover";
+import { buildHouse, buildTower } from "./buildings";
+import { solid } from "./solid";
 import { groundHeight } from "./terrain";
 
-const PALETTE: Record<Palette, string> = {
+export const PALETTE: Record<Palette, string> = {
   stone: "#a9a3b8",
   wood: "#b98253",
   sand: "#e3c48d",
@@ -83,19 +81,17 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-function solid(scene: Scene, node: TransformNode, shape: PhysicsShape): void {
-  shape.filterMembershipMask = LAYER_WORLD;
-  const body = new PhysicsBody(node, PhysicsMotionType.STATIC, false, scene);
-  body.shape = shape;
-}
-
 export function buildLevel(scene: Scene, def: LevelDef): Level {
   const groundAt = (x: number, z: number): number => groundHeight(def, x, z);
   const casters: AbstractMesh[] = [];
 
-  buildGround(scene, def, groundAt);
-  buildSea(scene);
-  buildSky(scene);
+  if (def.indoor) {
+    buildDepths(scene);
+  } else {
+    buildGround(scene, def, groundAt);
+    buildSea(scene);
+    buildSky(scene);
+  }
 
   const white = matte(scene, "#ffffff");
   const makeBox = (b: BoxDef): Mesh => {
@@ -121,14 +117,16 @@ export function buildLevel(scene: Scene, def: LevelDef): Level {
   const movers = def.movers.map((m) => new Mover(m, makeBox(m), scene));
   const posts = def.posts.map((p) => buildPost(scene, p.x, groundAt(p.x, p.z), p.z, casters));
   for (const t of def.trees) buildTree(scene, t.x, groundAt(t.x, t.z), t.z, t.scale, casters);
-  scatterFlowers(scene, def, groundAt);
+  if (!def.indoor) scatterFlowers(scene, def, groundAt);
+  for (const h of def.houses ?? []) buildHouse(scene, h, groundAt(h.x, h.z), casters);
+  if (def.tower) buildTower(scene, def.tower.x, groundAt(def.tower.x, def.tower.z), def.tower.z, casters);
 
   return { def, movers, posts, casters, groundAt };
 }
 
 function buildGround(scene: Scene, def: LevelDef, groundAt: (x: number, z: number) => number): void {
   const half = def.size / 2;
-  const cells = 150;
+  const cells = Math.round(def.size * 1.5);
   const ground = surface("ground", scene, cells, cells, (u, v) => {
     const x = (u * 2 - 1) * half;
     const z = (v * 2 - 1) * half;
@@ -153,6 +151,17 @@ function buildGround(scene: Scene, def: LevelDef, groundAt: (x: number, z: numbe
   ground.receiveShadows = true;
   solid(scene, ground, new PhysicsShapeMesh(ground, scene));
   ground.freezeWorldMatrix();
+}
+
+/** What shows below the floors indoors: soft purple dusk instead of a scary drop. */
+function buildDepths(scene: Scene): void {
+  const depths = CreateDisc("depths", { radius: 380, tessellation: 32 }, scene);
+  depths.rotation.x = Math.PI / 2;
+  depths.position.y = -5;
+  const material = matte(scene, "#8f7bb5", 1);
+  material.disableLighting = true; // The same colour as the sky, so it has no visible edge.
+  material.fogEnabled = false;
+  depths.material = material;
 }
 
 function buildSea(scene: Scene): void {
@@ -285,7 +294,8 @@ function scatterFlowers(scene: Scene, def: LevelDef, groundAt: (x: number, z: nu
   });
   const sources = [tuft, ...flowers];
   for (const s of sources) s.isVisible = false;
-  for (let i = 0; i < 420; i++) {
+  const count = Math.round(def.size * def.size * 0.05);
+  for (let i = 0; i < count; i++) {
     const angle = random() * Math.PI * 2;
     const r = Math.sqrt(random()) * def.size * 0.41;
     const x = Math.sin(angle) * r;
@@ -296,7 +306,8 @@ function scatterFlowers(scene: Scene, def: LevelDef, groundAt: (x: number, z: nu
     const kind = i % 3 ? 0 : 1 + Math.floor(random() * flowers.length);
     const scale = 0.7 + random() * 0.7;
     const tilt = random() * 0.5 - 0.25;
-    if (blocked) continue;
+    const built = def.houses?.some((h) => Math.hypot(x - h.x, z - h.z) < 5.5) ?? false;
+    if (blocked || built || groundAt(x, z) < -0.1) continue;
     const item = sources[kind]!.createInstance("plant");
     item.position.set(x, groundAt(x, z) + (kind ? 0.12 : 0.13), z);
     item.scaling.setAll(scale);

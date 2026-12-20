@@ -198,7 +198,7 @@ test("running out of health means a nap on the last cushion, with treats kept", 
 });
 
 test("difficulty can be chosen at the start and changed while paused", async ({ page }) => {
-  await page.goto("/?debug");
+  await page.goto("/?debug&level=arena");
   await page.waitForFunction(() => window.__game?.ready());
   expect((await state(page)).maxHealth).toBe(6);
   await page.getByRole("radio", { name: /Adventurous/ }).check();

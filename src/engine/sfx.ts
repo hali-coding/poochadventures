@@ -99,5 +99,28 @@ export class Sfx {
   nap = (): void => {
     [587, 494, 392, 330].forEach((f, i) => this.tone(f, f * 0.98, 0.4, 0.07, "sine", i * 0.26));
   };
+  whistle = (): void => {
+    [988, 1319, 1175, 1568].forEach((f, i) => this.tone(f, f * 1.02, 0.22, 0.07, "sine", i * 0.1));
+  };
+  chime = (): void => {
+    [1047, 1319, 1568, 2093].forEach((f, i) => this.tone(f, f, 0.9, 0.05, "sine", 0.35 + i * 0.09));
+  };
+  shatter = (): void => {
+    for (let i = 0; i < 7; i++) this.tone(1800 + Math.random() * 1800, 900, 0.14, 0.04, "triangle", i * 0.035);
+  };
+  click = (): void => this.tone(240, 180, 0.09, 0.14, "triangle");
+  rumble = (): void => this.tone(95, 60, 0.7, 0.16, "triangle");
+  scrape = (): void => this.breath(0.2, 0.25, 240);
+  talk = (): void => this.tone(380 + Math.random() * 160, 420, 0.06, 0.05, "triangle");
+  locked = (): void => {
+    this.tone(200, 190, 0.08, 0.1, "square");
+    this.tone(200, 190, 0.08, 0.1, "square", 0.12);
+  };
+  found = (): void => {
+    [392, 494, 587, 740, 988].forEach((f, i) => this.tone(f, f, 0.26, 0.07, "triangle", i * 0.1));
+  };
+  bell = (): void => {
+    for (const [f, v] of [[131, 0.2], [262, 0.12], [314, 0.08], [392, 0.06], [524, 0.05]] as const) this.tone(f, f * 0.995, 4, v);
+  };
   oops = (): void => this.tone(560, 130, 0.5, 0.09, "triangle");
 }

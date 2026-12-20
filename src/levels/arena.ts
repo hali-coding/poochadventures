@@ -9,6 +9,7 @@ const steps: BoxDef[] = [0, 1, 2, 3].map((i) => ({
 
 /** Milestone 1 test arena: one of everything that movement has to cope with. */
 export const arena: LevelDef = {
+  id: "arena",
   name: "Practice Paddock",
   size: 92,
   spawn: [0, 0.1, -14],
