@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { state, type Save } from "./helpers";
+import { nextFrame, state, type Save } from "./helpers";
 
 // These tests run in real time, because the menus do nothing while `freeze` is on.
 
@@ -74,15 +74,18 @@ async function plugIn(page: Page) {
   });
   type Pad = { pad: { axes: number[]; buttons: object[] } };
   const tap = async (b: number) => {
+    await nextFrame(page);
     for (const value of [1, 0]) {
       await page.evaluate(([b, v]) => Object.assign((window as unknown as Pad).pad.buttons[b!]!, { pressed: v === 1, value: v }), [b, value]);
       await page.waitForTimeout(90);
+      await nextFrame(page);
     }
   };
   const pushStick = async (x: number) => {
     for (const value of [x, 0]) {
       await page.evaluate((v) => void ((window as unknown as Pad).pad.axes[0] = v), value);
       await page.waitForTimeout(90);
+      await nextFrame(page);
     }
   };
   const hold = (x: number) => page.evaluate((v) => void ((window as unknown as Pad).pad.axes[0] = v), x);
