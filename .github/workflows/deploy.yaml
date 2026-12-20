@@ -1,0 +1,177 @@
+---
+name: Deploy (sysweb1)
+
+# A push to main updates the test site. Production is started by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - public/**
+      - index.html
+      - package.json
+      - package-lock.json
+      - tsconfig.json
+      - vite.config.ts
+      - deploy/nginx/**
+      - .github/workflows/deploy.yaml
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [test, prod]
+        default: test
+      ref:
+        description: Commit on main to deploy, e.g. for a rollback (default is the latest)
+        type: string
+        default: ""
+
+concurrency:
+  group: deploy-${{ inputs.environment || 'test' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Has no environment and so no secrets: npm packages never run next to the key.
+  build:
+    name: Build the game
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.select.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Only commits on main: fork commits can be fetched from this repo too.
+      - name: Select the commit to deploy
+        id: select
+        env:
+          REF: ${{ inputs.ref || github.sha }}
+        run: |
+          commit=$(git rev-parse --verify --end-of-options "$REF^{commit}")
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error::$REF is not on main"
+            exit 1
+          fi
+          git checkout --detach "$commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy to ${{ inputs.environment || 'test' }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: ${{ inputs.environment || 'test' }}
+      url: https://${{ inputs.environment == 'prod' && 'pooch.halicode.com' || 'pooch-test.halicode.com' }}
+    env:
+      # Names the web folder and the certificate on the server.
+      SITE: ${{ inputs.environment == 'prod' && 'pooch' || 'pooch-test' }}
+      SITE_HOST: ${{ inputs.environment == 'prod' && 'pooch.halicode.com' || 'pooch-test.halicode.com' }}
+    steps:
+      # The nginx file comes from git, not from the build job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+          persist-credentials: false
+          sparse-checkout: deploy
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Configure SSH
+        env:
+          SERVER_IP: ${{ secrets.SERVER_IP }}
+          SERVER_KEY: ${{ secrets.SERVER_KEY }}
+          SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SERVER_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$SERVER_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host sysweb1
+            HostName $SERVER_IP
+            User ci
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            BatchMode yes
+          EOF
+
+      # Other projects share this nginx: test first, and reload, never restart.
+      - name: Install the nginx site file if it changed
+        run: |
+          scp "deploy/nginx/$SITE_HOST" "sysweb1:/tmp/$SITE_HOST.new"
+          ssh sysweb1 bash -s -- "$SITE_HOST" <<'EOF'
+          set -euo pipefail
+          new=/tmp/$1.new
+          file=/etc/nginx/sites-available/$1
+          link=/etc/nginx/sites-enabled/$1
+          old=$(mktemp)
+          trap 'rm -f "$new" "$old"' EXIT
+          if sudo cmp -s "$new" "$file" && [ -e "$link" ]; then
+            echo "No nginx changes"
+            exit 0
+          fi
+          had_file=false
+          if [ -e "$file" ]; then
+            had_file=true
+            sudo cat "$file" > "$old"
+          fi
+          sudo install -m 644 "$new" "$file"
+          sudo ln -sfn "../sites-available/$1" "$link"
+          if ! sudo nginx -t; then
+            if $had_file; then
+              sudo install -m 644 "$old" "$file"
+            else
+              sudo rm -f "$link" "$file"
+            fi
+            echo "nginx rejected the new site file; the previous state is back" >&2
+            exit 1
+          fi
+          sudo systemctl reload nginx
+          EOF
+
+      # New assets first and old files removed last, so that index.html never
+      # points to a file that is not there.
+      - name: Upload the game
+        run: |
+          rsync -rtz --chmod=D755,F644 dist/assets/ "sysweb1:/var/www/$SITE/assets/"
+          rsync -rtz --chmod=D755,F644 --delete-after dist/ "sysweb1:/var/www/$SITE/"
+
+      # Asked on the server itself, so that Cloudflare's bot checks cannot
+      # fail a good deployment.
+      - name: Check that the site serves this build
+        env:
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          ssh sysweb1 bash -s -- "$SITE_HOST" > served.html <<'EOF'
+          curl -fsS --max-time 10 --resolve "$1:443:127.0.0.1" "https://$1/"
+          EOF
+          cmp served.html dist/index.html
+          echo "Deployed $COMMIT to https://$SITE_HOST" >> "$GITHUB_STEP_SUMMARY"

@@ -36,3 +36,14 @@ To begin again from scratch, pause and choose **Start a new game**. It asks firs
 
 F3 shows the frame rate. To change how the game feels, edit `src/rules/tuning.ts`.
 Adding `?debug` to the address exposes `window.__game` for the automated tests.
+
+## Deployment
+
+GitHub Actions builds the game and uploads it to a shared web server (`.github/workflows/deploy.yaml`).
+
+- **Test**, https://pooch-test.halicode.com: updated by every merge to `main` that changes the game.
+- **Production**, https://pooch.halicode.com: started by hand, after trying the test site. On GitHub, choose
+  **Actions → Deploy (sysweb1) → Run workflow**, or run `gh workflow run deploy.yaml -f environment=prod`.
+- **Rollback:** do the same with an earlier commit on `main`, for example `-f ref=1a2b3c4`.
+
+The nginx settings are in `deploy/nginx/` and are installed by the same workflow.
