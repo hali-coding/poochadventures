@@ -10,6 +10,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import { matte, roundedBox, surface } from "../engine/shapes";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { buildFlagCloth } from "../world/contraptions";
 
 const COAT = "#6f86a8";
 const COAT_DARK = "#566b8c";
@@ -49,6 +50,8 @@ export class HeroModel {
   readonly legs: [Limb, Limb];
   /** The bedroll, worn on the back or held in the paws. */
   readonly bedroll: TransformNode;
+  /** The village flag, worn on the back while it is being carried. */
+  readonly flag: TransformNode;
   readonly tail: TransformNode[] = [];
   readonly meshes: Mesh[] = [];
   static readonly HIP_HEIGHT = 0.76;
@@ -80,6 +83,8 @@ export class HeroModel {
     this.bedroll = this.node("bedroll", this.chest, 0, 0, 0);
     this.buildBedroll();
     this.wearBedroll();
+    this.flag = this.node("carriedFlag", this.chest, 0.12, 0.15, -0.36);
+    this.buildFlag();
   }
 
   private node(name: string, parent: TransformNode, x: number, y: number, z: number): TransformNode {
@@ -280,6 +285,15 @@ export class HeroModel {
         this.tail.push(parent);
       }
     }
+  }
+
+  private buildFlag(): void {
+    this.flag.rotation.set(-0.12, 0, -0.18);
+    const stick = CreateCylinder("carriedStick", { height: 1.5, diameter: 0.045, tessellation: 10 }, this.scene);
+    this.add(stick, this.flag, BOOT, 0, 0.6, 0);
+    const cloth = this.node("carriedCloth", this.flag, 0, 1.13, 0);
+    buildFlagCloth(this.scene, (mesh, hex, x, y, z) => this.add(mesh, cloth, hex, x, y, z), 0.62);
+    this.flag.setEnabled(false);
   }
 
   private placeBedroll(parent: TransformNode, at: [number, number, number], turn: [number, number, number], size: number): void {

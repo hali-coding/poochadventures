@@ -24,7 +24,9 @@ import { matte } from "./engine/shapes";
 import type { Input } from "./input/input";
 import { TennisBalls } from "./items/tennisBalls";
 import { Treats } from "./items/treats";
-import { ENDING_LINES, MAYOR_FLAG, NAMES, WHISTLE_LINES, currentGoal, talk } from "./levels/story";
+import {
+  ENDING_LINES, FLAG_LINES, FLAG_PLACED, FLAG_TAKEN, MAYOR_FLAG, NAMES, WHISTLE_LINES, carriesFlag, currentGoal, talk,
+} from "./levels/story";
 import type { LevelDef, LevelId, Spot } from "./levels/types";
 import { HeroAnimator } from "./player/heroAnimator";
 import { HeroController, type Intent } from "./player/heroController";
@@ -37,13 +39,15 @@ import type { Settings } from "./rules/settings";
 import { aimThrow, type Throw } from "./rules/throwArc";
 import { TUNING } from "./rules/tuning";
 import type { Bubble, Hud, ScreenPoint } from "./ui/hud";
-import { Chest, Chime, Door, FloorKey, Glass, GreatBell, Plate, PushBlock, Sign } from "./world/contraptions";
+import { Chest, Chime, Door, FlagPole, FloorKey, Glass, GreatBell, LostFlag, Plate, PushBlock, Sign } from "./world/contraptions";
 import { Cushions } from "./world/cushions";
 import { Dust } from "./world/dust";
 import { buildLevel, type Level } from "./world/level";
 import { Villager } from "./world/villager";
 
 const STEP = 1 / 60;
+/** Treats for bringing the village flag back. */
+const FLAG_REWARD = 12;
 
 /** What a level needs from the rest of the game. */
 export interface SessionContext {
@@ -116,6 +120,8 @@ export class Session {
   private chests: Chest[] = [];
   private keys: FloorKey[] = [];
   private bell: GreatBell | null = null;
+  private lostFlag: LostFlag | null = null;
+  private flagPole: FlagPole | null = null;
   private offers: Offer[] = [];
   private offer: Offer | null = null;
   private dialogue: Dialogue | null = null;
@@ -303,7 +309,7 @@ export class Session {
       if (d.locked) {
         if (progress.has(`open:${d.id}`)) door.openNow();
         else this.offers.push({ at: door.at, radius: 2.6, label: "Unlock", use: () => this.unlock(door) });
-      } else if (d.needs?.every((s) => progress.has(s))) {
+      } else if (progress.has(`open:${d.id}`) || d.needs?.every((s) => progress.has(s))) {
         door.openNow();
       }
     }
@@ -337,6 +343,21 @@ export class Session {
       this.bell = bell;
       this.offers.push({ at: bell.at, radius: 2.6, label: "Ring the bell", when: () => progress.has(MAYOR_FLAG) || progress.has("bellRung"), use: () => this.ringBell(bell) });
     }
+    if (def.flag && !progress.has(FLAG_TAKEN)) {
+      const flag = new LostFlag(scene, cast, this.spot(def.flag));
+      this.lostFlag = flag;
+      this.offers.push({ at: flag.at, radius: 2, label: "Take the flag", use: () => this.takeFlag(flag) });
+    }
+    if (def.flagPole) {
+      const pole = new FlagPole(scene, cast, this.spot(def.flagPole));
+      this.flagPole = pole;
+      if (progress.has(FLAG_PLACED)) pole.raiseNow();
+      this.offers.push(
+        { at: pole.at, radius: 2.3, label: "Look", when: () => !progress.has(FLAG_TAKEN), use: () => this.say("Flagpole", FLAG_LINES.empty, pole.at) },
+        { at: pole.at, radius: 2.3, label: "Place the flag", when: () => carriesFlag(progress), use: () => this.placeFlag(pole) },
+      );
+    }
+    this.model.flag.setEnabled(carriesFlag(progress));
     for (const p of def.portals ?? []) {
       const at = this.spot(p);
       const ring = CreateTorus("portal", { diameter: p.radius * 1.8, thickness: 0.12, tessellation: 32 }, scene);
@@ -464,6 +485,28 @@ export class Session {
     this.say("The great bell", ENDING_LINES, bell.at, () => this.ctx.finished());
   }
 
+  private takeFlag(flag: LostFlag): void {
+    flag.take();
+    this.retire(flag.at);
+    this.remember(FLAG_TAKEN);
+    this.model.flag.setEnabled(true);
+    this.sfx.found();
+    this.say("The village flag", FLAG_LINES.taken);
+  }
+
+  private placeFlag(pole: FlagPole): void {
+    pole.raise();
+    this.retire(pole.at);
+    // Counted before saving, so leaving early cannot lose the reward. The shower is only for show.
+    this.progress.treats += FLAG_REWARD;
+    this.health.heal(FLAG_REWARD);
+    this.remember(FLAG_PLACED);
+    this.model.flag.setEnabled(false);
+    this.sfx.cheer();
+    this.treats.shower(pole.at, FLAG_REWARD);
+    this.say("The village flag", FLAG_LINES.placed, pole.at);
+  }
+
   // ---- Whistle, plates, blocks and doors
 
   private updateWhistle(): void {
@@ -525,7 +568,12 @@ export class Session {
     }
     for (const d of this.doors) {
       const was = d.open;
-      if (!d.def.locked) d.open = d.def.needs?.every((s) => this.isOn(s)) ?? true;
+      if (!d.def.locked) {
+        // Open for good once walked through, so nobody is shut in when a block is not quite on its plate.
+        const passed = `open:${d.def.id}`;
+        if (d.isInDoorway(feet)) this.remember(passed);
+        d.open = this.progress.has(passed) || (d.def.needs?.every((s) => this.isOn(s)) ?? true);
+      }
       if (d.open !== was) this.sfx.rumble();
       d.update(STEP, feet);
     }
@@ -561,6 +609,8 @@ export class Session {
     for (const c of this.chests) c.draw(dt);
     for (const k of this.keys) k.draw(dt);
     this.bell?.draw(dt);
+    this.lostFlag?.draw(dt);
+    this.flagPole?.draw(dt);
     // A ring of sound spreads out from the hero.
     const t = 1 - this.whistleTime / TUNING.whistle.time;
     this.whistleRing.setEnabled(this.whistleTime > 0);
@@ -1099,6 +1149,8 @@ export class Session {
         aiming: this.aim !== null,
         level: this.def.id,
         keys: this.progress.keys,
+        flagShown: this.model.flag.isEnabled(false),
+        flagRaised: this.flagPole?.raised ?? false,
         flags: [...this.progress.flags],
         goal: currentGoal(this.progress, this.def.id),
         offer: this.offer?.label ?? null,

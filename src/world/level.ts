@@ -19,7 +19,7 @@ import { matte, roundedBox, surface } from "../engine/shapes";
 import type { BoxDef, LevelDef, Palette } from "../levels/types";
 import { clamp } from "../rules/math";
 import { Mover } from "./mover";
-import { buildHouse, buildTower } from "./buildings";
+import { buildFortGate, buildHouse, buildTower } from "./buildings";
 import { solid } from "./solid";
 import { groundHeight } from "./terrain";
 
@@ -119,6 +119,7 @@ export function buildLevel(scene: Scene, def: LevelDef): Level {
   for (const t of def.trees) buildTree(scene, t.x, groundAt(t.x, t.z), t.z, t.scale, casters);
   if (!def.indoor) scatterFlowers(scene, def, groundAt);
   for (const h of def.houses ?? []) buildHouse(scene, h, groundAt(h.x, h.z), casters);
+  if (def.fortGate) buildFortGate(scene, def.fortGate, groundAt(def.fortGate.x, def.fortGate.z), casters);
   if (def.tower) buildTower(scene, def.tower.x, groundAt(def.tower.x, def.tower.z), def.tower.z, casters);
 
   return { def, movers, posts, casters, groundAt };
