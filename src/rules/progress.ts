@@ -13,6 +13,9 @@ export interface Place {
   cushion: number | null;
 }
 
+/** Levels that a saved game can be in. The practice paddock never saves. */
+const SAVED_LEVELS: readonly unknown[] = ["saltwick", "belfry", "fort"] satisfies LevelId[];
+
 /** Everything the player has achieved. Lives longer than any one level. */
 export class Progress {
   readonly health = new Health(DIFFICULTY.relaxed.maxHealth);
@@ -52,7 +55,7 @@ export function parseSave(json: string | null): Progress | null {
     const raw = JSON.parse(json) as Record<string, unknown> | null;
     if (!raw || raw.version !== VERSION) return null;
     const place = raw.place as Partial<Place> | undefined;
-    if (!place || (place.level !== "saltwick" && place.level !== "belfry")) return null;
+    if (!place?.level || !SAVED_LEVELS.includes(place.level)) return null;
     if (!Array.isArray(raw.flags) || !raw.flags.every((f): f is string => typeof f === "string")) return null;
     if (!isCount(raw.balls) || !isCount(raw.treats) || !isCount(raw.keys)) return null;
     const p = new Progress();

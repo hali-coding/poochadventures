@@ -64,6 +64,16 @@ export class Door {
     this.move();
   }
 
+  /** Whether the hero is between the door posts. Nobody can be while the door is shut. */
+  isInDoorway(hero: Vector3): boolean {
+    const yaw = this.def.yaw ?? 0;
+    const dx = hero.x - this.at.x;
+    const dz = hero.z - this.at.z;
+    const across = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+    const through = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+    return Math.abs(across) < this.def.size[0] / 2 && Math.abs(through) < 0.5;
+  }
+
   update(dt: number, hero: Vector3): void {
     const goal = this.open ? this.def.size[1] + 0.15 : 0;
     // Never rise up underneath someone.
@@ -382,6 +392,82 @@ export class GreatBell {
     this.time += dt;
     this.swing *= Math.exp(-0.35 * dt);
     this.pivot.rotation.x = Math.sin(this.time * 3) * this.swing;
+  }
+}
+
+/** The village flag: a coral cloth with a cream paw print, hanging out to +X from its pole. */
+export function buildFlagCloth(scene: Scene, add: (mesh: Mesh, hex: string, x: number, y: number, z: number) => Mesh, size: number): void {
+  add(box(scene, [size, size * 0.64, 0.05], 0.025), "#ee8a6f", size / 2, 0, 0);
+  for (const [x, y, d] of [[0.5, -0.08, 0.26], [0.33, 0.1, 0.13], [0.5, 0.17, 0.13], [0.67, 0.1, 0.13]] as const) {
+    add(CreateSphere("flagPaw", { diameter: d * size, segments: 10 }, scene), "#fff6e4", x * size, y * size, 0).scaling.z = 0.1 / (d * size);
+  }
+}
+
+/** The flag where the Grabbits left it, waiting to be taken. */
+export class LostFlag {
+  private time = 0;
+  private readonly root: TransformNode;
+
+  constructor(scene: Scene, cast: AddCaster, readonly at: Vector3) {
+    this.root = new TransformNode("lostFlag", scene);
+    this.root.position.copyFrom(at);
+    const add = (mesh: Mesh, hex: string, x: number, y: number, z: number): Mesh => part(scene, cast, mesh, hex, this.root, x, y, z, 0.15);
+    add(CreateCylinder("flagStick", { height: 2.2, diameter: 0.09, tessellation: 10 }, scene), "#8d5f3c", 0, 1.1, 0);
+    add(CreateSphere("flagKnob", { diameter: 0.2, segments: 10 }, scene), "#f0c04f", 0, 2.25, 0);
+    const cloth = new TransformNode("lostCloth", scene);
+    cloth.parent = this.root;
+    cloth.position.y = 1.75;
+    buildFlagCloth(scene, (mesh, hex, x, y, z) => part(scene, cast, mesh, hex, cloth, x, y, z, 0.15), 1.1);
+  }
+
+  take(): void {
+    this.root.dispose();
+  }
+
+  draw(dt: number): void {
+    if (this.root.isDisposed()) return;
+    this.time += dt;
+    this.root.rotation.y = Math.sin(this.time * 1.2) * 0.35;
+  }
+}
+
+/** Low enough for the raised flag to be in view from the doorway. */
+const POLE_HEIGHT = 3.8;
+
+/** Bare until the flag is brought back; then the flag climbs to the top. */
+export class FlagPole {
+  raised = false;
+  private time = 0;
+  private readonly cloth: TransformNode;
+
+  constructor(scene: Scene, cast: AddCaster, readonly at: Vector3) {
+    const add = (mesh: Mesh, hex: string, y: number): Mesh => part(scene, cast, mesh, hex, null, at.x, at.y + y, at.z);
+    add(CreateCylinder("poleFoot", { height: 0.3, diameterTop: 1, diameterBottom: 1.3, tessellation: 24 }, scene), "#a9a3b8", 0.15);
+    add(CreateCylinder("pole", { height: POLE_HEIGHT, diameter: 0.16, tessellation: 14 }, scene), "#efe0c2", POLE_HEIGHT / 2);
+    add(CreateSphere("poleKnob", { diameter: 0.36, segments: 12 }, scene), "#f0c04f", POLE_HEIGHT + 0.1);
+    this.cloth = new TransformNode("raisedCloth", scene);
+    this.cloth.position.set(at.x, at.y + 1.2, at.z);
+    buildFlagCloth(scene, (mesh, hex, x, y, z) => part(scene, cast, mesh, hex, this.cloth, x, y, z, 0.15), 1.7);
+    this.cloth.setEnabled(false);
+    solidPillar(scene, at, 0.6, 8); // Taller than it looks, so nobody can climb it.
+  }
+
+  raise(): void {
+    this.raised = true;
+    this.cloth.setEnabled(true);
+  }
+
+  /** Already at the top, for saved games. */
+  raiseNow(): void {
+    this.raise();
+    this.cloth.position.y = this.at.y + POLE_HEIGHT - 0.7;
+  }
+
+  draw(dt: number): void {
+    if (!this.raised) return;
+    this.time += dt;
+    this.cloth.position.y = approach(this.cloth.position.y, this.at.y + POLE_HEIGHT - 0.7, 1.6 * dt);
+    this.cloth.rotation.y = Math.PI + Math.sin(this.time * 1.5) * 0.25;
   }
 }
 

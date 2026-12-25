@@ -3,6 +3,7 @@ import { Sfx } from "./engine/sfx";
 import { Input } from "./input/input";
 import { arena } from "./levels/arena";
 import { belfry } from "./levels/belfry";
+import { fort } from "./levels/fort";
 import { saltwick } from "./levels/saltwick";
 import type { LevelDef, LevelId } from "./levels/types";
 import { parseSave, Progress } from "./rules/progress";
@@ -12,7 +13,7 @@ import { Hud } from "./ui/hud";
 
 const SETTINGS_KEY = "pooch-settings-v1";
 const SAVE_KEY = "pooch-save-v1";
-const LEVELS: Record<LevelId, LevelDef> = { arena, saltwick, belfry };
+const LEVELS: Record<LevelId, LevelDef> = { arena, saltwick, belfry, fort };
 
 /** Storage can be blocked by the browser; the game then works without saving. */
 function read(key: string): string | null {

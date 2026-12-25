@@ -39,7 +39,7 @@ export async function open(page: Page): Promise<void> {
 }
 
 export interface Save {
-  level: "saltwick" | "belfry";
+  level: "saltwick" | "belfry" | "fort";
   entry?: string;
   flags?: string[];
   keys?: number;

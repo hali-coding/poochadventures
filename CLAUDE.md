@@ -11,6 +11,9 @@ forgiving. When a choice is between harder and friendlier, choose friendlier.
 quiet, and without it everyone's bad habits have got out of hand. Tumble crosses Saltwick Hills to the Sleepy
 Belfry, finds the Echo Whistle, cheers up Mayor Bongwell, who switched the bell off, and rings it again.
 
+**Bunting Fort** is an optional level, open from the start and never needed for the story. Tumble finds the village flag
+in the last room and carries it back to the pole in the first. Nothing in it may need the Echo Whistle or a key.
+
 ### Core loop
 
 Explore, follow the goal shown on screen, get past or cheer up whoever is in the way, solve one small puzzle per

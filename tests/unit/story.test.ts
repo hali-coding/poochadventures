@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { arena } from "../../src/levels/arena";
 import { belfry } from "../../src/levels/belfry";
+import { fort } from "../../src/levels/fort";
 import { saltwick } from "../../src/levels/saltwick";
-import { ENDING_LINES, MAYOR_LINES, NAMES, WHISTLE_LINES, currentGoal, talk } from "../../src/levels/story";
+import { ENDING_LINES, FLAG_LINES, MAYOR_LINES, NAMES, WHISTLE_LINES, currentGoal, talk } from "../../src/levels/story";
 import type { LevelDef, NpcId } from "../../src/levels/types";
 import { Progress, parseSave } from "../../src/rules/progress";
 import { TUNING } from "../../src/rules/tuning";
 import { groundHeight } from "../../src/world/terrain";
 
-const levels: LevelDef[] = [arena, saltwick, belfry];
+const levels: LevelDef[] = [arena, saltwick, belfry, fort];
 const byId = Object.fromEntries(levels.map((l) => [l.id, l])) as Record<string, LevelDef>;
 
 /** Every flag in the order a player sets them. */
@@ -16,7 +17,17 @@ const JOURNEY = [
   "met:crumb", "bridge", "doorA", "blockB", "open:doorC", "whistle", "chimeD", "glassE", "blockE", "chimeE", "friend:belfry:bongwell", "bellRung",
 ];
 
+/** The same for the optional fort. */
+const FLAG_QUEST = ["fort:plate", "fort:block", "fort:high", "fort:low", "fort:taken", "fort:placed"];
+
 describe("saving", () => {
+  it("brings back a game saved in any level of the adventure", () => {
+    for (const level of ["saltwick", "belfry", "fort"] as const) {
+      const p = new Progress();
+      p.place = { level, entry: null, cushion: null };
+      expect(parseSave(p.toSave())?.place.level).toBe(level);
+    }
+  });
   it("brings everything back", () => {
     const p = new Progress();
     Object.assign(p, { balls: 2, treats: 17, keys: 1, place: { level: "belfry", entry: "door", cushion: 2 } });
@@ -37,6 +48,31 @@ describe("saving", () => {
 });
 
 describe("story", () => {
+  it("guides the flag quest before and after the bell", () => {
+    for (const before of [[], JOURNEY]) {
+      const p = new Progress();
+      for (const flag of before) p.set(flag);
+      const story = currentGoal(p, "saltwick");
+      const goals = [currentGoal(p, "fort")];
+      for (const flag of FLAG_QUEST) {
+        p.set(flag);
+        goals.push(currentGoal(p, "fort"));
+        for (const line of talk("pip", p)) expect(line.length).toBeLessThan(130);
+        expect(currentGoal(p, "saltwick")).toBe(flag === "fort:taken" ? "Take the flag back to its pole in Bunting Fort" : story);
+      }
+      expect(new Set(goals).size).toBe(6); // Both plates in room 4 share one goal.
+      for (const goal of goals) expect(goal.length).toBeLessThan(60);
+      expect(goals.at(-2)).toContain("pole");
+      expect(goals.at(-1)).toContain("flying");
+    }
+    for (const line of Object.values(FLAG_LINES).flat()) expect(line.length).toBeLessThan(130);
+  });
+  it("moves the goal on once a door has been walked through, even if its block is not in place", () => {
+    const p = new Progress();
+    for (const flag of ["doorA", "fort:plate", "open:doorB", "open:fort:doorB"]) p.set(flag);
+    expect(currentGoal(p, "belfry")).toContain("key");
+    expect(currentGoal(p, "fort")).toContain("both floor plates");
+  });
   it("always has a clear goal and something to say, in short sentences", () => {
     const p = new Progress();
     const goals = new Set<string>();
@@ -70,6 +106,26 @@ describe("levels", () => {
       expect((level.doors ?? []).filter((d) => d.locked).length).toBe((level.keys ?? []).length);
     }
   });
+  it("never shares a signal between levels, because saved games keep them all together", () => {
+    const owner = new Map<string, string>();
+    for (const level of levels) {
+      const signals = [...(level.plates ?? []), ...(level.blocks ?? []), ...(level.chimes ?? []), ...(level.glass ?? [])].map((s) => s.signal);
+      for (const id of new Set([...signals, ...(level.doors ?? []).map((d) => `open:${d.id}`), ...(level.chests ?? []).map((c) => `chest:${c.id}`), ...(level.keys ?? []).map((k) => `key:${k.id}`)])) {
+        expect(owner.get(id), id).toBeUndefined();
+        owner.set(id, level.id);
+      }
+    }
+  });
+  it("needs neither the Echo Whistle nor a key in the fort", () => {
+    expect([fort.chimes, fort.glass, fort.snoozles, fort.keys, fort.huffmoths]).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    expect(fort.movers.every((m) => !m.wakes) && fort.doors!.every((d) => !("locked" in d))).toBe(true);
+  });
+  it("has fort doors too tall to hop over", () => {
+    const highest = Math.max(...fort.boxes.filter((b) => b.at[2] > 48.5 && b.at[2] < 65 && b.at[1] === 0 && b.size[1] < 5).map((b) => b.size[1]));
+    expect(highest).toBeCloseTo(2.3);
+    // A jump with a ledge grab gains up to 3 m, as in rooms.ts.
+    for (const d of fort.doors!) expect(d.size[1]).toBeGreaterThan(highest + 3);
+  });
   it("ends every block's rail on its plate", () => {
     for (const level of levels) {
       for (const b of level.blocks ?? []) {
@@ -84,6 +140,9 @@ describe("levels", () => {
     expect(start(belfry.cushions, 4)).toBe("-5,-3 3,28.5 3,45 5,68.5");
     expect(start(belfry.treats, 9)).toBe("-6,12 -6,22 -6,30 6,40 -5,63 5,63 5.5,72 -5,88 5,88");
     expect(start(belfry.grabbits, 1)).toBe("3,36");
+    expect(start(fort.cushions, 4)).toBe("-5,-3 4,28 3.2,50.8 -5,68");
+    expect(start(fort.treats, 9)).toBe("6,12 -6,22 -5,29 5,46 -5,46 -6,52.5 -5,73 -5,78 5,70.5");
+    expect(start(fort.grabbits, 2)).toBe("3.5,22 4.5,58");
     expect(start(saltwick.cushions, 3)).toBe("-4,-56 -2,-30 5,46");
     expect(start(saltwick.grabbits, 2)).toBe("9,-2 -26,-46");
     expect(start(saltwick.treats, 18)).toBe(
@@ -114,6 +173,7 @@ describe("levels", () => {
     const air = Math.sqrt((2 * height) / gravityUp) + Math.sqrt((2 * height) / gravityDown);
     const longest = air * TUNING.move.dashSpeed + 1;
     expect(60.5 - 50).toBeGreaterThan(longest);
+    expect(43.5 - 33).toBeGreaterThan(longest);
     const farShore = saltwick.channels![0]!.z + saltwick.channels![0]!.halfWidth - 1.5;
     expect(farShore - 16.4).toBeGreaterThan(longest);
   });

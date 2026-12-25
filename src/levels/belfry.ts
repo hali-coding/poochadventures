@@ -1,33 +1,5 @@
-import type { BoxDef, LevelDef, Palette } from "./types";
-
-/** Inside width of every room. */
-const W = 16;
-/** Too high to jump over, even from the highest step (a jump with a ledge grab gains up to 3 m). */
-const WALL_HEIGHT = 5.8;
-const DOOR = 3.6;
-
-const floor = (from: number, to: number, color: Palette): BoxDef => ({
-  at: [0, -1, (from + to) / 2],
-  size: [W + 2, 1, to - from],
-  color,
-});
-
-/** A wall across the building with a doorway in the middle. */
-const divider = (z: number): BoxDef[] =>
-  [-1, 1].map((side) => ({
-    at: [side * ((W + 2 + DOOR) / 4), 0, z],
-    size: [(W + 2 - DOOR) / 2, WALL_HEIGHT, 1],
-    color: "stone",
-  }));
-
-const side = (from: number, to: number): BoxDef[] =>
-  [-1, 1].map((s) => ({
-    at: [s * (W / 2 + 0.5), 0, (from + to) / 2],
-    size: [1, WALL_HEIGHT, to - from],
-    color: "cream",
-  }));
-
-const door = (id: string, z: number) => ({ id, x: 0, z, size: [DOOR, 3.8, 0.6] as const });
+import { ROOM_WIDTH as W, WALL_HEIGHT, divider, door, floor, side } from "./rooms";
+import type { LevelDef } from "./types";
 
 /**
  * The Sleepy Belfry: five rooms in a straight line, then the Mayor and the bell.

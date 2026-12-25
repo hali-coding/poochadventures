@@ -86,7 +86,7 @@ export interface PortalDef extends Spot {
   entry: string;
 }
 
-export type LevelId = "arena" | "saltwick" | "belfry";
+export type LevelId = "arena" | "saltwick" | "belfry" | "fort";
 
 export interface LevelDef {
   id: LevelId;
@@ -102,6 +102,8 @@ export interface LevelDef {
   channels?: readonly ChannelDef[];
   houses?: readonly HouseDef[];
   tower?: Spot;
+  /** The front of Bunting Fort, with tall banners. It faces +Z before turning. */
+  fortGate?: Spot & { yaw: number };
   npcs?: readonly (Spot & { id: NpcId; yaw: number })[];
   signs?: readonly (Spot & { yaw: number; text: string })[];
   doors?: readonly DoorDef[];
@@ -115,6 +117,9 @@ export interface LevelDef {
   keys?: readonly (Spot & { id: string })[];
   portals?: readonly PortalDef[];
   bell?: Spot;
+  /** The lost village flag, and the pole it belongs on. */
+  flag?: Spot;
+  flagPole?: Spot;
   hills: readonly HillDef[];
   boxes: readonly BoxDef[];
   movers: readonly MoverDef[];

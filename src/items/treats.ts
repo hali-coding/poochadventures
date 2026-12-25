@@ -14,7 +14,12 @@ interface Treat {
   resting: boolean;
   /** Place in the level's list, so a found treat stays found. */
   id: number | null;
+  /** Already counted: it only looks nice, then goes away. */
+  show: boolean;
 }
+
+/** Seconds that treats only for show stay around. */
+const SHOWER_TIME = 2;
 
 /** A chunky biscuit: a bar with four knobs. */
 export function makeTreat(scene: Scene, addCaster?: (mesh: AbstractMesh) => void): TransformNode {
@@ -58,20 +63,25 @@ export class Treats {
     return this.items.length;
   }
 
-  private add(at: Vector3, velocity: Vector3, resting: boolean, id: number | null = null): void {
+  private add(at: Vector3, velocity: Vector3, resting: boolean, id: number | null = null, show = false): void {
     const root = makeTreat(this.scene, this.addCaster);
     root.position.copyFrom(at);
     if (resting) root.position.y += 0.45;
-    this.items.push({ root, velocity, age: resting ? 9 : 0, resting, id });
+    this.items.push({ root, velocity, age: resting ? 9 : 0, resting, id, show });
   }
 
   /** Pops treats out in a ring. */
-  scatter(at: Vector3, count: number): void {
+  scatter(at: Vector3, count: number, show = false): void {
     const turn = Math.random() * Math.PI * 2;
     for (let i = 0; i < count; i++) {
       const a = turn + (i / count) * Math.PI * 2;
-      this.add(at.add(new Vector3(0, 0.6, 0)), new Vector3(Math.sin(a) * 2, 6, Math.cos(a) * 2), false);
+      this.add(at.add(new Vector3(0, 0.6, 0)), new Vector3(Math.sin(a) * 2, 6, Math.cos(a) * 2), false, null, show);
     }
+  }
+
+  /** The same ring, but only for show: these treats have already been counted. */
+  shower(at: Vector3, count: number): void {
+    this.scatter(at, count, true);
   }
 
   /** Returns how many treats the hero collected. */
@@ -93,6 +103,12 @@ export class Treats {
       }
       t.root.rotation.y += dt * 2;
       t.root.rotation.z = Math.sin(this.time * 2 + i) * 0.15;
+      if (t.show) {
+        if (t.age < SHOWER_TIME) continue;
+        t.root.dispose();
+        this.items.splice(i, 1);
+        continue;
+      }
       const near = Math.hypot(p.x - hero.x, p.z - hero.z) < 0.95 && Math.abs(p.y - 0.6 - hero.y) < 1.5;
       if (near && t.age > 0.6) {
         t.root.dispose();

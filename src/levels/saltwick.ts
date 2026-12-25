@@ -7,7 +7,7 @@ export const saltwick: LevelDef = {
   size: 160,
   spawn: [0, 0.1, -58],
   spawnYaw: 0,
-  entries: { belfryDoor: { at: [0, 4.6, 51.5], yaw: Math.PI } },
+  entries: { belfryDoor: { at: [0, 4.6, 51.5], yaw: Math.PI }, fortGate: { at: [-51, 0.2, -16], yaw: Math.PI / 2 } },
   hills: [
     { x: -34, z: -36, radius: 21, height: 5 },
     { x: 37, z: -32, radius: 22, height: 6 },
@@ -25,6 +25,7 @@ export const saltwick: LevelDef = {
     { x: 17, z: -11, yaw: -1.3, size: [6, 3.2, 6], wall: "cream", roof: "#6f9b57" },
   ],
   tower: { x: 0, z: 60 },
+  fortGate: { x: -59.5, z: -16, yaw: Math.PI / 2 },
   npcs: [
     { id: "crumb", x: 8, z: -21.5, yaw: -2.2 },
     { id: "pip", x: -6, z: -17, yaw: 2.6 },
@@ -34,6 +35,8 @@ export const saltwick: LevelDef = {
     { x: 3, z: -50, yaw: Math.PI, text: "Saltwick village: straight ahead. Please wipe your paws." },
     { x: 4.5, z: 7.5, yaw: Math.PI, text: "Sleepy Belfry: across the water. Wait for the platform, then hop on." },
     { x: -4, z: 47, yaw: Math.PI, text: "The Sleepy Belfry. Shh... or rather, please don't." },
+    { x: -4, z: -34, yaw: Math.PI, text: "Bunting Fort: west, past the houses. Look for the tall banners." },
+    { x: -53, z: -12.5, yaw: Math.PI / 2, text: "Bunting Fort. Home of the village flag. (Flag missing. Please ask a Grabbit.)" },
   ],
   boxes: [
     // Stepping stone by the near shore.
@@ -57,7 +60,7 @@ export const saltwick: LevelDef = {
   ],
   movers: [{ at: [0, -0.1, 29], size: [4, 0.4, 4], color: "teal", travel: [0, 0, -10.4], period: 12, wakes: "bridge" }],
   chests: [{ id: "hilltop", x: -36, y: 4.1, z: -17.5, yaw: 1, gives: "treats" }],
-  portals: [{ x: 0, z: 55, radius: 1.5, to: "belfry", entry: "door" }],
+  portals: [{ x: 0, z: 55, radius: 1.5, to: "belfry", entry: "door" }, { x: -56, z: -16, radius: 1.5, to: "fort", entry: "door" }],
   posts: [],
   grabbits: [
     { x: 9, z: -2 },

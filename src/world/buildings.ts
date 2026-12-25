@@ -8,7 +8,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { PhysicsShapeBox } from "@babylonjs/core/Physics/v2/physicsShape";
 import type { Scene } from "@babylonjs/core/scene";
 import { matte, roundedBox } from "../engine/shapes";
-import type { HouseDef } from "../levels/types";
+import type { HouseDef, Spot } from "../levels/types";
 import { PALETTE } from "./level";
 import { solid } from "./solid";
 
@@ -53,6 +53,30 @@ export function buildHouse(scene: Scene, def: HouseDef, y: number, casters: Abst
   body.position.set(def.x, y + h / 2 + 1, def.z);
   body.rotationQuaternion = Quaternion.RotationYawPitchRoll(def.yaw, 0, 0);
   solid(scene, body, new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), new Vector3(w, h + 3, d), scene));
+}
+
+/** The front of Bunting Fort. The banners are tall enough to spot from the village. */
+export function buildFortGate(scene: Scene, def: Spot & { yaw: number }, y: number, casters: AbstractMesh[]): void {
+  const root = new TransformNode("fortGate", scene);
+  root.position.set(def.x, y, def.z);
+  root.rotation.y = def.yaw;
+  const add = builder(scene, root, casters);
+  add(block(scene, 9, 6, 3, 0.3), "#e3c48d", 0, 2, 0);
+  for (const x of [-3.6, -1.2, 1.2, 3.6]) add(block(scene, 1.3, 1.1, 3.2, 0.2), "#efe0c2", x, 5.4, 0);
+  add(block(scene, 3.4, 4, 0.5, 0.25), "#8d5f3c", 0, 1.6, 1.5);
+  add(block(scene, 2.6, 3.4, 0.6, 0.25), "#4a3658", 0, 1.4, 1.55);
+  for (const side of [-1, 1]) {
+    add(CreateCylinder("bannerPole", { height: 14, diameter: 0.3, tessellation: 12 }, scene), "#8d5f3c", side * 5.2, 6, 0.6);
+    add(CreateSphere("bannerKnob", { diameter: 0.7, segments: 12 }, scene), "#f0c04f", side * 5.2, 13.2, 0.6);
+    add(block(scene, 2, 6, 0.15, 0.07), "#4fb0a8", side * 6.3, 9.6, 0.6);
+    add(block(scene, 2.02, 1, 0.2, 0.07), "#fff6e4", side * 6.3, 9.6, 0.6);
+  }
+  // A string of bunting over the door.
+  for (let i = -3; i <= 3; i++) add(block(scene, 0.5, 0.6, 0.12, 0.05), i % 2 ? "#ee8a6f" : "#4fb0a8", i * 1.1, 4.1 + i * i * 0.05, 1.6).rotation.z = Math.PI / 4;
+  const body = new TransformNode("fortGateBody", scene);
+  body.position.set(def.x, y + 6, def.z);
+  body.rotationQuaternion = Quaternion.RotationYawPitchRoll(def.yaw, 0, 0);
+  solid(scene, body, new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), new Vector3(10.8, 14, 3), scene));
 }
 
 /** The Sleepy Belfry from outside: tall enough to steer by from anywhere. */
