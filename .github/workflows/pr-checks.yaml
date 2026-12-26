@@ -17,8 +17,8 @@ jobs:
   # "Workflows / Workflow lint". Change them there too when renaming a job.
   game:
     name: Game
-    uses: hali-coding/github-workflows/.github/workflows/vite.yml@b600dd1585b0a517aed17d7f717bb978e8e41a76 # add-vite-workflow
+    uses: hali-coding/github-workflows/.github/workflows/vite.yml@7c8722bd01932ffa5b06682d0f161795eaa1e052 # v1.1.0
 
   workflows:
     name: Workflows
-    uses: hali-coding/github-workflows/.github/workflows/actionlint.yml@f558b6a0add7938f71d968b9b91ec98024091a06 # v1.0.0
+    uses: hali-coding/github-workflows/.github/workflows/actionlint.yml@7c8722bd01932ffa5b06682d0f161795eaa1e052 # v1.1.0
