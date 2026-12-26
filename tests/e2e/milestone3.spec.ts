@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { advance, arrive, beatMayor, bopToFriend, failOnProblems, hopTo, openStory, state, teleport, until, use, walkTo, type Save } from "./helpers";
+import { nextFrame, advance, arrive, beatMayor, bopToFriend, failOnProblems, hopTo, openStory, state, teleport, until, use, walkTo, type Save } from "./helpers";
 
 failOnProblems();
 
@@ -360,12 +360,14 @@ test("talking and using things works with a gamepad", async ({ page }) => {
     navigator.getGamepads = () => [pad as unknown as Gamepad];
   });
   const tap = async (button: number) => {
+    await nextFrame(page);
     for (const value of [1, 0]) {
       await page.evaluate(
         ([b, v]) => Object.assign((window as unknown as { pad: { buttons: object[] } }).pad.buttons[b!]!, { pressed: v === 1, value: v }),
         [button, value],
       );
       await page.waitForTimeout(90);
+      await nextFrame(page);
     }
   };
   await page.goto("/?debug");
@@ -411,6 +413,7 @@ for (const [level, seed] of [["saltwick", 11], ["saltwick", 4242], ["belfry", 7]
 }
 
 test("Saltwick holds 60 frames a second at 1080p", async ({ page }) => {
+  test.skip(!!process.env.CI, "needs a graphics card");
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto("/?debug");
   await page.waitForFunction(() => window.__game?.ready());

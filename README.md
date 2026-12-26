@@ -38,6 +38,11 @@ To begin again from scratch, pause and choose **Start a new game**. It asks firs
 F3 shows the frame rate. To change how the game feels, edit `src/rules/tuning.ts`.
 Adding `?debug` to the address exposes `window.__game` for the automated tests.
 
+## Pull requests
+
+Every pull request gets a build, the unit tests and a workflow check, which must pass before merging. The browser
+tests are optional: comment `/browser-tests` to run them on GitHub, without the two frame rate tests.
+
 ## Deployment
 
 GitHub Actions builds the game and uploads it to a shared web server (`.github/workflows/deploy.yaml`).

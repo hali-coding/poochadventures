@@ -23,6 +23,10 @@ export const teleport = (page: Page, x: number, y: number, z: number, yaw = 0): 
     [x, y, z, yaw],
   );
 
+/** Waits until the game has looked at its input again, however slow the computer is. */
+export const nextFrame = (page: Page): Promise<void> =>
+  page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
 /** Runs the game until something is true, or fails after `limit` game seconds. */
 export async function until(page: Page, what: string, test: (s: State) => boolean, limit = 12): Promise<State> {
   for (let t = 0; t < limit; t += 1 / 20) {
@@ -205,6 +209,6 @@ export function failOnProblems(): void {
     });
   });
   test.afterEach(() => {
-    expect(problems.filter((p) => !p.includes("GPU stall"))).toEqual([]);
+    expect(problems.filter((p) => !p.includes("GL Driver Message (OpenGL, Performance"))).toEqual([]);
   });
 }

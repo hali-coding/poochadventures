@@ -1,0 +1,74 @@
+---
+name: Browser tests bot
+
+# Explains on every new pull request how to start the browser tests, and starts
+# them when someone who can write to this repository asks for it.
+#
+# A comment runs with the trust of main, so nothing here may check out or run
+# code from the pull request. The tests run in browser-tests.yaml on the pull
+# request's own branch, where they cannot write to the caches that main uses.
+on:
+  pull_request:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  explain:
+    name: Explain the command
+    # Pull requests from forks get no token that can comment.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment on the pull request
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          TEXT: |
+            🐾 The browser tests play through the real game. They don't start by themselves, so to run them, comment:
+
+            ```
+            /browser-tests
+            ```
+
+            The results appear in this pull request's checks.
+        run: gh pr comment "$PR" --body "$TEXT"
+
+  start:
+    name: Start the browser tests
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '/browser-tests') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: write
+    steps:
+      - name: Start them on the pull request's branch
+        env:
+          PR: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          if [ "$(gh pr view "$PR" --json isCrossRepository --jq .isCrossRepository)" = true ]; then
+            gh pr comment "$PR" --body "Browser tests can't be started for a pull request from a fork."
+            exit 1
+          fi
+          branch=$(gh pr view "$PR" --json headRefName --jq .headRefName)
+          if ! gh workflow run browser-tests.yaml --ref="$branch"; then
+            gh pr comment "$PR" --body "The browser tests could not start. If this branch is older than they are, update it from \`main\` and try again."
+            exit 1
+          fi
+          gh api --silent "repos/$GH_REPO/issues/comments/$COMMENT_ID/reactions" -f content=rocket
