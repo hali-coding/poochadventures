@@ -1,0 +1,6 @@
+[tools]
+node = "26" # also in .nvmrc and the other workflows
+
+[tasks.ci]
+description = "Install the packages, build and run the unit tests, like the pull request check"
+run = ["npm ci", "npm run build", "npm test"]
