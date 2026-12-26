@@ -13,34 +13,12 @@ permissions:
   contents: read
 
 jobs:
+  # github-config requires both checks by name: "Game / Build and test" and
+  # "Workflows / Workflow lint". Change them there too when renaming a job.
   game:
-    name: Build and unit tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          check-latest: true
-          cache: npm
-
-      - run: npm ci
-      - run: npm run build
-      - run: npm test
+    name: Game
+    uses: hali-coding/github-workflows/.github/workflows/vite.yml@7c8722bd01932ffa5b06682d0f161795eaa1e052 # v1.1.0
 
   workflows:
-    name: Workflow lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # Also runs ShellCheck (preinstalled) on every `run` script.
-      - name: Run actionlint
-        run: pipx run --spec actionlint-py==1.7.12.25 actionlint
+    name: Workflows
+    uses: hali-coding/github-workflows/.github/workflows/actionlint.yml@7c8722bd01932ffa5b06682d0f161795eaa1e052 # v1.1.0
