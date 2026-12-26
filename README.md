@@ -10,6 +10,7 @@ Bunting Fort, west of the village, is an optional level: find the village flag a
 The game saves by itself in the browser. Add `?level=arena` to the address for the practice paddock, which never saves.
 
 ```
+nvm use            # or install Node 26 yourself
 npm install
 npm run dev        # play at the address it prints
 npm test           # game rules
