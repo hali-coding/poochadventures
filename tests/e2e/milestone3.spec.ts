@@ -9,7 +9,7 @@ const BEFORE_WHISTLE = ["met:crumb", "bridge", "doorA", "blockB", "key:belfryKey
 const WITH_WHISTLE = [...BEFORE_WHISTLE, "whistle", "chest:whistle"];
 
 for (const difficulty of ["Relaxed", "Adventurous"] as const) test(`the whole adventure can be played from start to finish, on foot (${difficulty})`, async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000); // Quick on a desktop, but GitHub's computers are far slower.
   await openStory(page, undefined, difficulty);
 
   await test.step("village", async () => {
