@@ -1,14 +1,12 @@
 import type { Engine } from "@babylonjs/core/Engines/engine";
-import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
-import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Scene } from "@babylonjs/core/scene";
 import { CameraRig } from "./camera/cameraRig";
+import { setCharacterLook } from "./characters/look";
 import { LockOn, type Target } from "./camera/lockOn";
 import type { Enemy, EnemyWorld, Reach } from "./enemies/enemy";
 import { Bongwell } from "./enemies/bongwell";
@@ -18,6 +16,7 @@ import { Huffmoth } from "./enemies/huffmoth";
 import { HuffmothBrain } from "./enemies/huffmothBrain";
 import { Snoozle } from "./enemies/snoozle";
 import { SnoozleBrain } from "./enemies/snoozleBrain";
+import { Lighting } from "./engine/lighting";
 import { Physics } from "./engine/physics";
 import type { Sfx } from "./engine/sfx";
 import { matte } from "./engine/shapes";
@@ -42,6 +41,7 @@ import type { Bubble, Hud, ScreenPoint } from "./ui/hud";
 import { Chest, Chime, Door, FlagPole, FloorKey, Glass, GreatBell, LostFlag, Plate, PushBlock, Sign } from "./world/contraptions";
 import { Cushions } from "./world/cushions";
 import { Dust } from "./world/dust";
+import type { Walker } from "./world/grass";
 import { buildLevel, type Level } from "./world/level";
 import { Villager } from "./world/villager";
 
@@ -100,8 +100,7 @@ export class Session {
   private rig!: CameraRig;
   private lockOn!: LockOn;
   private dust!: Dust;
-  private sun!: DirectionalLight;
-  private shadows!: ShadowGenerator;
+  private light!: Lighting;
   private grabbits: Grabbit[] = [];
   /** Everyone with a bad habit, Grabbits included. */
   private enemies: Enemy[] = [];
@@ -180,12 +179,13 @@ export class Session {
     this.animator = new HeroAnimator(this.model);
     this.dust = new Dust(scene);
     this.rig = new CameraRig(scene, this.physics, this.hero.body.body);
-    this.buildLights();
-
+    this.light = new Lighting(scene, this.rig.camera);
     const cast = (mesh: AbstractMesh): void => {
-      this.shadows.addShadowCaster(mesh, false);
-      mesh.onDisposeObservable.addOnce(() => this.shadows.removeShadowCaster(mesh, false));
+      this.light.cast(mesh);
+      this.level.water?.reflect(mesh);
     };
+    for (const mesh of [...this.level.casters, ...this.model.meshes]) cast(mesh);
+
     const { groundAt } = this.level;
     this.balls = new TennisBalls(scene, def, groundAt, cast);
     this.balls.onBounce = (strength) => this.sfx.bounce(strength);
@@ -231,6 +231,10 @@ export class Session {
     this.health.setMax(rules.maxHealth);
     this.hero.stamina.tiredScale = rules.tiredScale;
     for (const e of this.enemies) e.setRules(rules);
+    this.light.setGraphics(this.settings.graphics);
+    setCharacterLook(this.scene, this.settings.graphics);
+    this.level.water?.setLook(this.settings.graphics, this.settings.reduceMotion);
+    this.level.meadow?.setLook(this.settings.graphics, this.settings.reduceMotion);
   }
 
   /** Plays on by `dt` seconds of real time. */
@@ -600,7 +604,7 @@ export class Session {
   }
 
   private drawContraptions(dt: number): void {
-    for (const v of this.villagers) v.draw(dt, this.drawnFeet);
+    for (const v of this.villagers) v.draw(dt, this.drawnFeet, this.hero.face);
     for (const d of this.doors) d.draw();
     for (const p of this.plates) p.draw(dt);
     for (const b of this.blocks) b.draw();
@@ -619,33 +623,6 @@ export class Session {
       const size = 0.5 + t * 9;
       this.whistleRing.scaling.set(size, 1, size);
     }
-  }
-
-  // ---- Lights
-
-  private buildLights(): void {
-    const sky = new HemisphericLight("sky", new Vector3(0.2, 1, 0.1), this.scene);
-    sky.intensity = 0.72;
-    sky.diffuse = Color3.FromHexString("#fff8ec");
-    sky.groundColor = Color3.FromHexString("#a7a0b8");
-
-    this.sun = new DirectionalLight("sun", new Vector3(-0.5, -1, 0.42).normalize(), this.scene);
-    this.sun.intensity = 0.62;
-    this.sun.diffuse = Color3.FromHexString("#ffe9c4");
-    this.sun.autoUpdateExtends = false;
-    this.sun.autoCalcShadowZBounds = false;
-    this.sun.orthoLeft = this.sun.orthoBottom = -24;
-    this.sun.orthoRight = this.sun.orthoTop = 24;
-    this.sun.shadowMinZ = 1;
-    this.sun.shadowMaxZ = 90;
-
-    const shadows = new ShadowGenerator(2048, this.sun);
-    this.shadows = shadows;
-    shadows.usePercentageCloserFiltering = true;
-    shadows.bias = 0.004;
-    shadows.normalBias = 0.02;
-    shadows.darkness = 0.35;
-    for (const mesh of [...this.level.casters, ...this.model.meshes]) shadows.addShadowCaster(mesh, false);
   }
 
   private eye(): Vector3 {
@@ -1029,6 +1006,17 @@ export class Session {
     }
   }
 
+  /** Everyone and everything that bends the grass, nearest to the hero first. */
+  private walkers(): Walker[] {
+    const near = (w: Walker): number => Vector3.DistanceSquared(w.at, this.drawnFeet);
+    const others = [
+      ...this.enemies.map((e) => ({ at: e.position, radius: 1.1 })),
+      ...this.villagers.map((v) => ({ at: v.at, radius: 0.8 })),
+      ...this.balls.loose.map((b) => ({ at: b.node.position, radius: 0.5 })),
+    ];
+    return [{ at: this.drawnFeet, radius: 0.85 }, ...others.sort((a, b) => near(a) - near(b))];
+  }
+
   /** `show` is false for steps that nobody will see, when tests run time forward. */
   private draw(dt: number, alpha: number, show = true): void {
     const hero = this.hero;
@@ -1060,6 +1048,7 @@ export class Session {
     const solidity = this.health.safe ? 0.6 : 1;
     if (this.model.meshes[0]!.visibility !== solidity) for (const mesh of this.model.meshes) mesh.visibility = solidity;
     this.dust.update(dt);
+    this.level.water?.draw(dt);
     this.balls.draw(alpha);
     this.cushions.draw(dt);
     for (const post of this.level.posts) post.draw(dt);
@@ -1081,9 +1070,8 @@ export class Session {
     // Very close to a wall the hero would fill the screen, so hide it.
     this.model.root.setEnabled(this.rig.distanceToHero > 0.9);
 
-    // Keep the shadow area around the hero, moving in whole metres to avoid shimmer.
-    const centre = new Vector3(Math.round(this.drawnFeet.x), Math.round(this.drawnFeet.y), Math.round(this.drawnFeet.z));
-    this.sun.position.copyFrom(centre.subtract(this.sun.direction.scale(45)));
+    this.light.follow(this.drawnFeet);
+    this.level.meadow?.draw(dt, this.rig.camera.position, this.walkers());
 
     if (!show) return;
     this.scene.render();
@@ -1139,6 +1127,9 @@ export class Session {
         cameraYaw: this.rig.yaw,
         movers: this.level.movers.map((m) => m.position.asArray() as [number, number, number]),
         fps: this.engine.getFps(),
+        graphics: this.settings.graphics,
+        grass: this.level.meadow?.tufts ?? 0,
+        reflections: this.level.water?.reflecting ?? false,
         health: this.health.current,
         maxHealth: this.health.max,
         balls: this.progress.balls,

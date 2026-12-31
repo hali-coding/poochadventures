@@ -3,6 +3,8 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
+import type { EyeShape, Watch } from "../characters/eyes";
+import { dust, fur, GLINT, INK } from "../characters/look";
 import type { Physics } from "../engine/physics";
 import { clamp, damp, lerp } from "../rules/math";
 import { TUNING } from "../rules/tuning";
@@ -12,11 +14,11 @@ import { HuffmothBrain, type HuffmothEvent, type HuffmothState } from "./huffmot
 import type { CalmEvent } from "./mood";
 
 const H = TUNING.huffmoth;
-const FLUFF = "#efe2cf";
-const WING = "#b79ad6";
-const WING_DARK = "#8f6fb5";
-const CHEEK = "#f3a7a0";
-const DARK = "#33232e";
+const FLUFF = fur("#efe2cf");
+const WING = dust("#b79ad6");
+const WING_DARK = dust("#8f6fb5");
+const CHEEK = fur("#f3a7a0");
+const FEELER = fur("#7a5a3c");
 
 /** A round, fluffy, very grumpy moth. Once friendly, its breath lifts you up to high places. */
 export class Huffmoth extends Creature<HuffmothState, HuffmothEvent> {
@@ -45,31 +47,33 @@ export class Huffmoth extends Creature<HuffmothState, HuffmothEvent> {
     addCaster: (mesh: AbstractMesh) => void,
     protected override readonly brain: HuffmothBrain,
   ) {
-    super(scene, physics, { id, at, yaw: Math.PI, radius: H.radius, focus: H.hover, bulk: 0 }, brain, addCaster);
+    super(scene, physics, { kind: "huffmoth", id, at, yaw: Math.PI, radius: H.radius, focus: H.hover, bulk: 0, eyeLevel: H.hover + 0.14, headTurn: 0 }, brain, addCaster);
     this.liftTop = lift.y + H.liftHeight;
     const { parts } = this;
     this.body = parts.node(this.root, 0, H.hover, 0);
-    parts.ball(this.body, [0.86, 0.82, 0.8], FLUFF);
-    parts.ball(this.body, [0.62, 0.5, 0.9], "#d9c6ac", 0, -0.2, -0.28).rotation.x = 0.5;
+    const fluff = [parts.ball(this.body, [0.86, 0.82, 0.8], FLUFF), parts.ball(this.body, [0.62, 0.5, 0.9], fur("#d9c6ac"), 0, -0.2, -0.28)];
+    fluff[1]!.rotation.x = 0.5;
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2;
-      parts.ball(this.body, [0.27, 0.24, 0.27], "#fbf3e6", Math.sin(a) * 0.35, -0.28 + (i % 2) * 0.05, Math.cos(a) * 0.32);
+      fluff.push(parts.ball(this.body, [0.27, 0.24, 0.27], fur("#fbf3e6"), Math.sin(a) * 0.35, -0.28 + (i % 2) * 0.05, Math.cos(a) * 0.32));
     }
+    parts.melt(fluff, 0.09);
     for (const side of [-1, 1]) this.buildSide(side);
-    this.mouth = parts.ball(this.body, [0.15, 0.15, 0.08], DARK, 0, -0.07, 0.42);
-    this.smile = parts.ring(this.body, 0.2, 0.034, DARK, 0, 0, 0.385);
+    this.mouth = parts.moving(parts.ball(this.body, [0.15, 0.15, 0.08], INK, 0, -0.07, 0.42));
+    this.smile = parts.moving(parts.ring(this.body, 0.2, 0.034, INK, 0, 0, 0.385));
     this.smile.rotation.x = Math.PI / 2 - 0.7;
     this.stars = parts.stars(this.body, 0.8, 0.4);
     for (let i = 0; i < 4; i++) {
-      const gust = parts.ring(parts.node(null), 1, 0.07, "#ffffff", 0, 0, 0);
+      const gust = parts.moving(parts.ring(parts.node(null), 1, 0.07, GLINT, 0, 0, 0));
       gust.visibility = 0.5;
       gust.setEnabled(false);
       this.gusts.push(gust);
-      const up = parts.ring(parts.node(null), H.liftRadius * 1.7, 0.07, "#ffffff", lift.x, lift.y, lift.z);
+      const up = parts.moving(parts.ring(parts.node(null), H.liftRadius * 1.7, 0.07, GLINT, lift.x, lift.y, lift.z));
       up.visibility = 0.5;
       up.setEnabled(false);
       this.updraft.push(up);
     }
+    parts.finish();
   }
 
   private buildSide(side: number): void {
@@ -77,22 +81,23 @@ export class Huffmoth extends Creature<HuffmothState, HuffmothEvent> {
     const wing = parts.node(this.body, side * 0.3, 0.12, -0.16);
     const upper = parts.ball(wing, [0.95, 0.07, 0.66], WING, side * 0.5, 0.06, 0);
     upper.rotation.y = side * -0.3;
-    parts.ball(wing, [0.62, 0.075, 0.46], WING_DARK, side * 0.36, -0.01, -0.36).rotation.y = side * 0.3;
-    parts.ball(wing, [0.26, 0.09, 0.26], "#f7e9a8", side * 0.62, 0.07, 0.02);
+    const lower = parts.ball(wing, [0.62, 0.075, 0.46], WING_DARK, side * 0.36, -0.01, -0.36);
+    lower.rotation.y = side * 0.3;
+    parts.ball(wing, [0.26, 0.09, 0.26], dust("#f7e9a8"), side * 0.62, 0.07, 0.02);
+    parts.melt([upper, lower], 0.05);
     this.wings.push(wing);
 
-    parts.ball(this.body, [0.22, 0.25, 0.13], "#fffdf7", side * 0.17, 0.14, 0.33);
-    parts.ball(this.body, [0.12, 0.15, 0.06], DARK, side * 0.155, 0.13, 0.385);
-    parts.ball(this.body, [0.042, 0.045, 0.02], "#ffffff", side * 0.155 + 0.025, 0.17, 0.414);
-    const lid = parts.ball(this.body, [0.24, 0.14, 0.15], FLUFF, side * 0.17, 0.25, 0.335);
+    const look: EyeShape = { size: [0.22, 0.25, 0.13], pupil: [0.12, 0.15, 0.06], rest: [side * -0.015, -0.01, 0.055], glint: [0.042, 0.045, 0.02], shine: [0.025, 0.04, 0.029] };
+    this.eyes.add(this.body, look, side * 0.17, 0.14, 0.33, FLUFF);
+    const lid = parts.moving(parts.ball(this.body, [0.24, 0.14, 0.15], FLUFF, side * 0.17, 0.25, 0.335));
     this.lids.push(lid);
-    this.brows.push(parts.rod(this.body, 0.03, 0.24, "#7a5a3c", side * 0.17, 0.32, 0.4));
-    this.cheeks.push(parts.ball(this.body, [0.3, 0.28, 0.24], CHEEK, side * 0.27, -0.07, 0.29));
+    this.brows.push(parts.moving(parts.rod(this.body, 0.03, 0.24, FEELER, side * 0.17, 0.32, 0.4)));
+    this.cheeks.push(parts.moving(parts.ball(this.body, [0.3, 0.28, 0.24], CHEEK, side * 0.27, -0.07, 0.29)));
 
     const feeler = parts.node(this.body, side * 0.14, 0.36, 0.1);
     feeler.rotation.set(0.35, 0, side * -0.5);
-    parts.rod(feeler, 0.022, 0.4, "#7a5a3c", 0, 0.18, 0);
-    for (let i = 0; i < 4; i++) parts.ball(feeler, [0.2 - i * 0.03, 0.04, 0.07], "#c9a97f", 0, 0.14 + i * 0.075, 0);
+    parts.rod(feeler, 0.022, 0.4, FEELER, 0, 0.18, 0);
+    for (let i = 0; i < 4; i++) parts.ball(feeler, [0.2 - i * 0.03, 0.04, 0.07], fur("#c9a97f"), 0, 0.14 + i * 0.075, 0);
   }
 
   override get threatening(): boolean {
@@ -191,6 +196,12 @@ export class Huffmoth extends Creature<HuffmothState, HuffmothEvent> {
     if (state === "sorry") return { text: "Sorry. I was in a huff. Can I give you a lift?", height: 2.35 };
     if (state === "friendly" && heroDistance < 5) return { text: "Hop into the breeze!", height: 2.35 };
     return null;
+  }
+
+  protected watching(heroFace: Vector3): Watch {
+    const { state } = this.brain;
+    if (state === "seekBall") return this.ball?.node.position ?? "ahead";
+    return state === "inhale" || state === "huff" || state === "stunned" || state === "dizzy" ? "ahead" : heroFace;
   }
 
   protected pose(dt: number): void {

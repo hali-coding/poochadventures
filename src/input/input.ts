@@ -75,6 +75,8 @@ export class Input {
   private menuPushed = false;
   private dashLatched = false;
   private wantsPointer = false;
+  /** The game itself let go of the mouse, and the browser has not confirmed it yet. */
+  private lettingGo = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     window.addEventListener("keydown", (e) => {
@@ -123,7 +125,16 @@ export class Input {
       { passive: false },
     );
     document.addEventListener("pointerlockchange", () => {
-      if (document.pointerLockElement !== canvas) this.onPointerReleased();
+      if (document.pointerLockElement === canvas) {
+        this.lettingGo = false;
+        // The menu opened while the browser was still busy capturing the mouse.
+        if (!this.wantsPointer) this.releasePointer();
+      } else if (this.lettingGo) {
+        // We asked for this. The news can come late, when play has already started again.
+        this.lettingGo = false;
+      } else {
+        this.onPointerReleased();
+      }
     });
   }
 
@@ -148,7 +159,9 @@ export class Input {
 
   releasePointer(): void {
     this.wantsPointer = false;
-    if (document.pointerLockElement) document.exitPointerLock();
+    if (!document.pointerLockElement) return;
+    this.lettingGo = true;
+    document.exitPointerLock();
   }
 
   /** Forget presses, but keep what is held. */

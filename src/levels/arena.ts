@@ -14,6 +14,10 @@ export const arena: LevelDef = {
   size: 92,
   spawn: [0, 0.1, -14],
   spawnYaw: 0,
+  paths: [
+    { width: 2.4, points: [[0, -18], [0.4, -8], [0, 1.5]] },
+    { width: 2, points: [[-4, 6], [0, 2], [4.5, 5]] },
+  ],
   hills: [
     { x: 16, z: 14, radius: 15, height: 4 },
     { x: 25, z: 2, radius: 11, height: 2.2 },

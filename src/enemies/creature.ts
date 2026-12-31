@@ -2,6 +2,8 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
+import { Eyes, type Watch } from "../characters/eyes";
+import { Figure } from "../characters/figure";
 import type { Physics } from "../engine/physics";
 import type { LooseBall } from "../items/tennisBalls";
 import type { DifficultyRules } from "../rules/difficulty";
@@ -9,10 +11,11 @@ import { approachAngle, lerpAngle, wrapAngle } from "../rules/math";
 import type { Enemy, EnemyBubble, EnemyWorld } from "./enemy";
 import type { Orders, Senses } from "./grabbitBrain";
 import type { CalmEvent, Mood } from "./mood";
-import { Parts, Wobble } from "./parts";
 import { Walker } from "./walker";
+import { Wobble } from "./wobble";
 
 export interface CreatureOptions {
+  kind: string;
   id: string;
   at: Vector3;
   yaw: number;
@@ -20,6 +23,10 @@ export interface CreatureOptions {
   /** Height of the point the camera frames. */
   focus: number;
   bulk: number;
+  /** Height of the eyes. */
+  eyeLevel: number;
+  /** How far the head can turn to look at something, in radians. */
+  headTurn: number;
 }
 
 /** What the newer enemies have in common: senses, walking, turning and wobbling. */
@@ -31,13 +38,16 @@ export abstract class Creature<S extends string, E extends string> implements En
   yaw: number;
   protected readonly home: Vector3;
   protected readonly root: TransformNode;
-  protected readonly parts: Parts;
+  protected readonly parts: Figure;
+  protected readonly eyes: Eyes;
   protected readonly wobble = new Wobble();
   protected readonly push = new Vector3();
   protected time = Math.random() * 10;
   /** The ball it currently has its eye on. */
   protected ball: LooseBall | null = null;
   private previousYaw: number;
+  private readonly spot = new Vector3();
+  private watch: Watch = null;
 
   constructor(
     protected readonly scene: Scene,
@@ -51,7 +61,8 @@ export abstract class Creature<S extends string, E extends string> implements En
     this.home = options.at.clone();
     this.yaw = this.previousYaw = options.yaw;
     this.walker = new Walker(physics, options.at, options.radius);
-    this.parts = new Parts(scene, addCaster);
+    this.parts = new Figure(scene, options.kind, addCaster);
+    this.eyes = new Eyes(this.parts, options.headTurn);
     this.root = this.parts.node(null);
     this.placeFocus();
   }
@@ -108,7 +119,12 @@ export abstract class Creature<S extends string, E extends string> implements En
     for (const event of this.brain.takeEvents()) this.react(event, world);
     this.act(dt, world);
     this.placeFocus();
+    this.watch = this.watching(world.hero.face);
+    if (this.watch instanceof Vector3) this.watch = this.spot.copyFrom(this.watch);
   }
+
+  /** What it has its eyes on. Only for looks. */
+  protected abstract watching(heroFace: Vector3): Watch;
 
   protected move(dt: number, orders: Orders, hero: Vector3): void {
     const p = this.position;
@@ -167,6 +183,8 @@ export abstract class Creature<S extends string, E extends string> implements En
     Vector3.LerpToRef(this.walker.previous, this.walker.position, alpha, this.root.position);
     this.root.rotation.y = lerpAngle(this.previousYaw, this.yaw, alpha);
     this.wobble.apply(this.root, dt);
+    const { x, y, z } = this.root.position;
+    this.eyes.update(dt, { x, y: y + this.options.eyeLevel, z }, this.root.rotation.y, this.watch);
     this.pose(dt);
   }
 }

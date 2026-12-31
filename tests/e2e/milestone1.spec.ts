@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { advance, failOnProblems, open, state, teleport } from "./helpers";
+import { expect, test, type Page } from "@playwright/test";
+import { advance, failOnProblems, nextFrame, open, state, teleport } from "./helpers";
 
 failOnProblems();
 
@@ -42,6 +42,57 @@ test("1 opens the pause menu and closes it again", async ({ page }) => {
     await expect(page.getByText("Paused")).toBeHidden();
     await page.waitForFunction(() => window.__game!.playing() && document.pointerLockElement !== null);
   }
+});
+
+test("a quick second press keeps the game going, even if the browser is slow to let go of the mouse", async ({ page }) => {
+  await page.addInitScript(() => {
+    // The browser gives the mouse back late, and reports that it was released later still.
+    const ask = Element.prototype.requestPointerLock;
+    let slow = false;
+    Object.assign(window, { slowMouse: () => (slow = true) });
+    Element.prototype.requestPointerLock = function () {
+      return new Promise<void>((done, refused) => {
+        setTimeout(() => ask.call(this).then(done, refused), slow ? 1500 : 0);
+      });
+    };
+    let late = false;
+    window.addEventListener(
+      "pointerlockchange",
+      (e) => {
+        if (!slow || late || document.pointerLockElement) return;
+        e.stopImmediatePropagation();
+        setTimeout(() => {
+          late = true;
+          document.dispatchEvent(new Event("pointerlockchange", { bubbles: true }));
+          late = false;
+          document.body.dataset.released = "yes";
+        }, 800);
+      },
+      true,
+    );
+  });
+  await page.goto("/?debug&level=arena");
+  await page.waitForFunction(() => window.__game?.ready());
+  await page.getByRole("button", { name: "Play" }).click();
+  await page.waitForFunction(() => document.pointerLockElement !== null);
+  await page.evaluate(() => (window as unknown as { slowMouse(): void }).slowMouse());
+  await page.keyboard.press("Digit1");
+  await page.waitForFunction(() => !window.__game!.playing());
+  await page.keyboard.press("Digit1");
+  await page.waitForFunction(() => window.__game!.playing() && !document.body.dataset.released);
+  await page.waitForFunction(() => document.body.dataset.released === "yes");
+  await page.waitForFunction(() => document.pointerLockElement !== null);
+  expect(await page.evaluate(() => window.__game!.playing())).toBe(true);
+  // Pausing again before the mouse is back must not leave it caught behind the menu.
+  await page.keyboard.press("Digit1");
+  await page.waitForFunction(() => !window.__game!.playing() && document.pointerLockElement === null);
+  await page.keyboard.press("Digit1");
+  await page.waitForFunction(() => window.__game!.playing());
+  await page.keyboard.press("Digit1");
+  await page.waitForFunction(() => !window.__game!.playing());
+  await page.waitForTimeout(1700);
+  expect(await page.evaluate(() => document.pointerLockElement)).toBeNull();
+  await expect(page.getByText("Paused")).toBeVisible();
 });
 
 test("H swaps the list of controls for a small reminder, and back", async ({ page }) => {
@@ -372,6 +423,66 @@ test("plays with a gamepad", async ({ page }) => {
   await expect(page.getByText("Right trigger")).toBeVisible();
 });
 
+test("graphics can be changed while playing, and the choice is kept", async ({ page }) => {
+  await page.goto("/?debug&level=arena");
+  await page.waitForFunction(() => window.__game?.ready());
+  await page.getByRole("button", { name: "Play" }).click();
+  const graphics = page.getByLabel("Graphics");
+  const drawn: Record<string, number> = {};
+  for (const choice of ["low", "high", "low"]) {
+    await page.keyboard.press("KeyP");
+    await graphics.selectOption(choice);
+    await nextFrame(page);
+    await page.getByRole("button", { name: "Keep playing" }).click();
+    await nextFrame(page);
+    const { reflections, grass } = await state(page);
+    expect(reflections).toBe(choice === "high");
+    drawn[choice] = grass;
+  }
+  expect(drawn["low"]).toBeGreaterThan(0);
+  expect(drawn["high"]).toBeGreaterThan(2 * drawn["low"]!);
+  await page.reload();
+  await page.waitForFunction(() => window.__game?.ready());
+  await page.getByRole("button", { name: "Play" }).click();
+  await page.keyboard.press("KeyP");
+  await expect(graphics).toHaveValue("low");
+});
+
+test.describe("on a slow computer", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  /** Shows a frame only every 50 ms, so about 20 a second. */
+  const slowDown = (page: Page) =>
+    page.addInitScript(() => {
+      const next = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (draw) => window.setTimeout(() => next(draw), 50);
+    });
+  const start = async (page: Page) => {
+    await page.goto("/?debug&level=arena");
+    await page.waitForFunction(() => window.__game?.ready());
+    await page.getByRole("button", { name: "Play" }).click();
+  };
+  const graphics = (page: Page) => page.evaluate(() => window.__game!.state().graphics);
+
+  test("the game lowers the graphics once, says so, and leaves the player's own choice alone", async ({ page }) => {
+    test.setTimeout(60_000);
+    await slowDown(page);
+    await start(page);
+    expect(await graphics(page)).toBe("high");
+    await expect(page.getByText("graphics are now Low")).toBeVisible({ timeout: 25_000 });
+    expect(await graphics(page)).toBe("low");
+    expect((await state(page)).reflections).toBe(false);
+
+    await page.keyboard.press("KeyP");
+    await expect(page.getByLabel("Graphics")).toHaveValue("low");
+    await page.getByLabel("Graphics").selectOption("high");
+    await page.reload();
+    await start(page);
+    await page.waitForTimeout(12_000);
+    expect(await graphics(page)).toBe("high");
+  });
+});
+
 test("holds 60 frames a second at 1080p", async ({ page }) => {
   test.skip(!!process.env.CI, "needs a graphics card");
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -380,5 +491,7 @@ test("holds 60 frames a second at 1080p", async ({ page }) => {
   await page.getByRole("button", { name: "Play" }).click();
   await page.keyboard.down("KeyW");
   await page.waitForTimeout(3000);
-  expect((await state(page)).fps).toBeGreaterThan(57);
+  const { fps, graphics } = await state(page);
+  expect(graphics).toBe("high");
+  expect(fps).toBeGreaterThan(57);
 });

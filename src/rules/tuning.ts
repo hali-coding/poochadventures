@@ -191,5 +191,8 @@ export const TUNING = {
     gift: 8,
   },
 
+  /** When the game itself changes from High to Low graphics. `gap` is a frame so long that it must be a break in play. */
+  slowWatch: { fps: 52, seconds: 6, settleTime: 3, gap: 1 },
+
   lockOn: { acquireRange: 15, releaseRange: 19, hiddenTimeout: 1.5 },
 } as const;
