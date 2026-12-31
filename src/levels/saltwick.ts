@@ -18,6 +18,18 @@ export const saltwick: LevelDef = {
     { x: -38, z: 46, radius: 15, height: 3 },
   ],
   channels: [{ z: 22, halfWidth: 10, depth: 7 }],
+  paths: [
+    // From the start, through the village, to the crossing and up to the belfry.
+    { width: 2.6, points: [[0, -62], [0.6, -50], [-0.8, -38], [0.4, -27], [0.8, -17], [-0.6, -6], [0, 4], [0, 12]] },
+    { width: 2.4, points: [[0, 32.5], [0.4, 40], [0, 48], [0, 56]] },
+    // West to Bunting Fort.
+    { width: 2.1, points: [[-0.8, -36], [-12, -34.5], [-21, -28], [-31, -23.5], [-43, -19], [-57, -16]] },
+    // To the front doors.
+    { width: 1.5, points: [[0.6, -20], [-6, -21], [-11.4, -23]] },
+    { width: 1.5, points: [[0.8, -19], [7, -20.5], [12.4, -24]] },
+    { width: 1.5, points: [[-0.4, -9], [-7, -9], [-13, -10.8]] },
+    { width: 1.5, points: [[-0.2, -8], [7, -8.6], [14, -10.2]] },
+  ],
   houses: [
     { x: -13, z: -26, yaw: 0.5, size: [7, 3.6, 6], wall: "cream", roof: "#c8604f" },
     { x: -16, z: -12, yaw: 1.2, size: [6, 3.2, 6], wall: "sand", roof: "#4f8f9c" },

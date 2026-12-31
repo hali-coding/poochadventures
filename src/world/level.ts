@@ -1,3 +1,5 @@
+import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -20,8 +22,12 @@ import type { BoxDef, LevelDef, Palette } from "../levels/types";
 import { clamp } from "../rules/math";
 import { Mover } from "./mover";
 import { buildFortGate, buildHouse, buildTower } from "./buildings";
+import { Meadow, groundSpeckle } from "./grass";
+import { groundTone, seededRandom } from "./meadow";
 import { solid } from "./solid";
 import { groundHeight } from "./terrain";
+import { buildTree } from "./trees";
+import { Water } from "./water";
 
 export const PALETTE: Record<Palette, string> = {
   stone: "#a9a3b8",
@@ -69,28 +75,22 @@ export interface Level {
   movers: Mover[];
   posts: Post[];
   casters: AbstractMesh[];
+  /** Null indoors. */
+  water: Water | null;
+  /** Null indoors. */
+  meadow: Meadow | null;
   groundAt(x: number, z: number): number;
-}
-
-/** Same scatter every time, so the level always looks the same. */
-function seededRandom(seed: number): () => number {
-  let s = seed;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
 }
 
 export function buildLevel(scene: Scene, def: LevelDef): Level {
   const groundAt = (x: number, z: number): number => groundHeight(def, x, z);
   const casters: AbstractMesh[] = [];
+  let water: Water | null = null;
 
   if (def.indoor) {
     buildDepths(scene);
   } else {
-    buildGround(scene, def, groundAt);
-    buildSea(scene);
-    buildSky(scene);
+    water = new Water(scene, def, [buildGround(scene, def, groundAt), ...buildSky(scene)]);
   }
 
   const white = matte(scene, "#ffffff");
@@ -116,16 +116,16 @@ export function buildLevel(scene: Scene, def: LevelDef): Level {
 
   const movers = def.movers.map((m) => new Mover(m, makeBox(m), scene));
   const posts = def.posts.map((p) => buildPost(scene, p.x, groundAt(p.x, p.z), p.z, casters));
-  for (const t of def.trees) buildTree(scene, t.x, groundAt(t.x, t.z), t.z, t.scale, casters);
-  if (!def.indoor) scatterFlowers(scene, def, groundAt);
+  const crowns = def.trees.map((t) => buildTree(scene, t.x, groundAt(t.x, t.z), t.z, t.scale, casters));
+  const meadow = def.indoor ? null : new Meadow(scene, def, crowns);
   for (const h of def.houses ?? []) buildHouse(scene, h, groundAt(h.x, h.z), casters);
   if (def.fortGate) buildFortGate(scene, def.fortGate, groundAt(def.fortGate.x, def.fortGate.z), casters);
   if (def.tower) buildTower(scene, def.tower.x, groundAt(def.tower.x, def.tower.z), def.tower.z, casters);
 
-  return { def, movers, posts, casters, groundAt };
+  return { def, movers, posts, casters, water, meadow, groundAt };
 }
 
-function buildGround(scene: Scene, def: LevelDef, groundAt: (x: number, z: number) => number): void {
+function buildGround(scene: Scene, def: LevelDef, groundAt: (x: number, z: number) => number): Mesh {
   const half = def.size / 2;
   const cells = Math.round(def.size * 1.5);
   const ground = surface("ground", scene, cells, cells, (u, v) => {
@@ -133,25 +133,26 @@ function buildGround(scene: Scene, def: LevelDef, groundAt: (x: number, z: numbe
     const z = (v * 2 - 1) * half;
     return [x, groundAt(x, z), z];
   });
-  const low = Color3.FromHexString("#8fcb6b");
-  const high = Color3.FromHexString("#c5e07f");
-  const sand = Color3.FromHexString("#f0dba6");
   const positions = ground.getVerticesData(VertexBuffer.PositionKind)!;
   const colors: number[] = [];
+  const uvs: number[] = [];
   for (let i = 0; i < positions.length; i += 3) {
     const x = positions[i]!;
     const y = positions[i + 1]!;
     const z = positions[i + 2]!;
-    const patches = 0.12 * Math.sin(x * 0.45 + Math.sin(z * 0.3) * 2) * Math.cos(z * 0.4);
-    let c = Color3.Lerp(low, high, clamp(y / 4.5 + 0.15 + patches, 0, 1));
-    c = Color3.Lerp(c, sand, clamp(-y * 2.2, 0, 1));
-    colors.push(c.r, c.g, c.b, 1);
+    colors.push(...groundTone(def, x, z, y), 1);
+    uvs.push(x / 9, z / 9);
   }
   ground.setVerticesData(VertexBuffer.ColorKind, colors);
-  ground.material = matte(scene, "#ffffff");
+  ground.setVerticesData(VertexBuffer.UVKind, uvs);
+  const material = new StandardMaterial("ground", scene);
+  material.specularColor = Color3.Black();
+  material.diffuseTexture = groundSpeckle(scene);
+  ground.material = material;
   ground.receiveShadows = true;
   solid(scene, ground, new PhysicsShapeMesh(ground, scene));
   ground.freezeWorldMatrix();
+  return ground;
 }
 
 /** What shows below the floors indoors: soft purple dusk instead of a scary drop. */
@@ -162,17 +163,13 @@ function buildDepths(scene: Scene): void {
   const material = matte(scene, "#8f7bb5", 1);
   material.disableLighting = true; // The same colour as the sky, so it has no visible edge.
   material.fogEnabled = false;
+  // Left out of the colour grading, which the sky behind it does not get.
+  material.imageProcessingConfiguration = new ImageProcessingConfiguration();
   depths.material = material;
 }
 
-function buildSea(scene: Scene): void {
-  const sea = CreateDisc("sea", { radius: 380, tessellation: 48 }, scene);
-  sea.rotation.x = Math.PI / 2;
-  sea.position.y = -2.6;
-  sea.material = matte(scene, "#4a9fb8");
-}
-
-function buildSky(scene: Scene): void {
+/** Returns the sky and its clouds. */
+function buildSky(scene: Scene): Mesh[] {
   const sky = CreateSphere("sky", { diameter: 740, segments: 12, sideOrientation: Mesh.BACKSIDE }, scene);
   const horizon = Color3.FromHexString("#fdebd0");
   const zenith = Color3.FromHexString("#6fb7e6");
@@ -190,6 +187,7 @@ function buildSky(scene: Scene): void {
   sky.material = material;
   sky.infiniteDistance = true;
   sky.isPickable = false;
+  const parts = [sky];
 
   const cloud = matte(scene, "#fffdf8", 0.55);
   cloud.fogEnabled = false;
@@ -206,8 +204,10 @@ function buildSky(scene: Scene): void {
       puff.scaling.y = 0.55;
       puff.material = cloud;
       puff.freezeWorldMatrix();
+      parts.push(puff);
     }
   }
+  return parts;
 }
 
 /** A straw-stuffed practice post with a hopeful face. */
@@ -240,80 +240,4 @@ function buildPost(scene: Scene, x: number, y: number, z: number, casters: Abstr
     new PhysicsShapeCylinder(new Vector3(0, -0.8, 0), new Vector3(0, 0.8, 0), 0.45, scene),
   );
   return new Post(x, z, new Vector3(x, y + 1.15, z), root);
-}
-
-function buildTree(
-  scene: Scene,
-  x: number,
-  y: number,
-  z: number,
-  scale: number,
-  casters: AbstractMesh[],
-): void {
-  const root = new TransformNode("tree", scene);
-  root.position.set(x, y, z);
-  root.scaling.setAll(scale);
-  root.rotation.y = x * 1.7 + z;
-  const trunk = CreateCylinder("trunk", { height: 2.4, diameterTop: 0.34, diameterBottom: 0.6, tessellation: 12 }, scene);
-  trunk.position.y = 1.1;
-  trunk.material = matte(scene, "#9a6a48");
-  const blobs: [number, number, number, number, string][] = [
-    [0, 3.1, 0, 2.7, "#5fae62"],
-    [0.75, 2.6, 0.35, 1.8, "#6fbd68"],
-    [-0.7, 2.7, -0.25, 1.9, "#54a25d"],
-    [0.1, 4, 0.1, 1.7, "#86cd74"],
-  ];
-  const parts = [trunk];
-  for (const [bx, by, bz, d, hex] of blobs) {
-    const blob = CreateSphere("leaves", { diameter: d, segments: 10 }, scene);
-    blob.position.set(bx, by, bz);
-    blob.material = matte(scene, hex);
-    parts.push(blob);
-  }
-  for (const p of parts) {
-    p.parent = root;
-    p.receiveShadows = true;
-    casters.push(p);
-  }
-  const body = new TransformNode("treeBody", scene);
-  body.position.set(x, y + 1.5, z);
-  solid(
-    scene,
-    body,
-    new PhysicsShapeCylinder(new Vector3(0, -2, 0), new Vector3(0, 1.2, 0), 0.32 * scale, scene),
-  );
-}
-
-function scatterFlowers(scene: Scene, def: LevelDef, groundAt: (x: number, z: number) => number): void {
-  const random = seededRandom(11);
-  const tuft = CreateCylinder("grass", { height: 0.32, diameterTop: 0, diameterBottom: 0.12, tessellation: 5 }, scene);
-  tuft.material = matte(scene, "#74b858");
-  const flowers = ["#fff3d6", "#f7a8a0", "#f6cf5f"].map((hex) => {
-    const f = CreateSphere("flower", { diameter: 0.2, segments: 4 }, scene);
-    f.material = matte(scene, hex, 0.15);
-    return f;
-  });
-  const sources = [tuft, ...flowers];
-  for (const s of sources) s.isVisible = false;
-  const count = Math.round(def.size * def.size * 0.05);
-  for (let i = 0; i < count; i++) {
-    const angle = random() * Math.PI * 2;
-    const r = Math.sqrt(random()) * def.size * 0.41;
-    const x = Math.sin(angle) * r;
-    const z = Math.cos(angle) * r;
-    const blocked = def.boxes.some(
-      (b) => Math.abs(x - b.at[0]) < b.size[0] / 2 + 0.3 && Math.abs(z - b.at[2]) < b.size[2] / 2 + 0.3,
-    );
-    const kind = i % 3 ? 0 : 1 + Math.floor(random() * flowers.length);
-    const scale = 0.7 + random() * 0.7;
-    const tilt = random() * 0.5 - 0.25;
-    const built = def.houses?.some((h) => Math.hypot(x - h.x, z - h.z) < 5.5) ?? false;
-    if (blocked || built || groundAt(x, z) < -0.1) continue;
-    const item = sources[kind]!.createInstance("plant");
-    item.position.set(x, groundAt(x, z) + (kind ? 0.12 : 0.13), z);
-    item.scaling.setAll(scale);
-    if (kind) item.scaling.y = scale * 0.55;
-    item.rotation.z = tilt;
-    item.freezeWorldMatrix();
-  }
 }

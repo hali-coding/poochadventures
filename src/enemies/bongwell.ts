@@ -4,6 +4,8 @@ import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
+import type { EyeShape, Watch } from "../characters/eyes";
+import { cloth, fur, INK, leather, metal, plain, shell } from "../characters/look";
 import type { Physics } from "../engine/physics";
 import { matte } from "../engine/shapes";
 import { makeBallMesh } from "../items/tennisBalls";
@@ -16,13 +18,15 @@ import type { EnemyBubble, EnemyWorld } from "./enemy";
 import type { CalmEvent } from "./mood";
 
 const W = TUNING.bongwell;
-const HIDE = "#a98478";
-const HIDE_DARK = "#8c685f";
-const MUZZLE = "#e8cdb8";
-const NAVY = "#3c4a7a";
-const GOLD = "#f0c04f";
-const RED = "#c8474f";
-const DARK = "#33232e";
+const HIDE = fur("#a98478");
+const HIDE_DARK = fur("#8c685f");
+const MUZZLE = fur("#e8cdb8");
+const NAVY = cloth("#3c4a7a");
+const GOLD = metal("#f0c04f");
+const RED = cloth("#c8474f");
+const WHISKER = fur("#7a5548");
+const TUSK = shell("#fffaf0");
+const HATBAND = cloth("#f0c04f");
 
 export interface Room {
   x: readonly [number, number];
@@ -56,16 +60,22 @@ export class Bongwell extends Creature<BongwellState, BongwellEvent> {
     addCaster: (mesh: AbstractMesh) => void,
     protected override readonly brain: BongwellBrain,
   ) {
-    super(scene, physics, { id, at, yaw, radius: W.radius, focus: 1.35, bulk: 0.8 }, brain, addCaster);
+    super(scene, physics, { kind: "bongwell", id, at, yaw, radius: W.radius, focus: 1.35, bulk: 0.8, eyeLevel: 2.2, headTurn: 0.45 }, brain, addCaster);
     const { parts } = this;
     this.body = parts.node(this.root, 0, 1, 0);
-    parts.ball(this.body, [2, 1.95, 1.8], HIDE);
-    parts.ball(this.body, [1.6, 1.55, 1.1], MUZZLE, 0, -0.1, 0.42);
-    parts.ball(this.body, [1.3, 0.75, 1.5], HIDE, 0, -0.62, -0.7);
+    const skin = [
+      parts.ball(this.body, [2, 1.95, 1.8], HIDE),
+      parts.ball(this.body, [1.6, 1.55, 1.1], MUZZLE, 0, -0.1, 0.42),
+      parts.ball(this.body, [1.3, 0.75, 1.5], HIDE, 0, -0.62, -0.7),
+    ];
     for (const side of [-1, 1]) {
-      parts.ball(this.body, [0.5, 0.16, 0.75], HIDE_DARK, side * 0.36, -0.86, -1.45).rotation.y = side * 0.5;
+      const fin = parts.ball(this.body, [0.5, 0.16, 0.75], HIDE_DARK, side * 0.36, -0.86, -1.45);
+      fin.rotation.y = side * 0.5;
       const flipper = parts.node(this.body, side * 0.92, 0.3, 0.15);
-      parts.ball(flipper, [0.3, 0.95, 0.5], HIDE_DARK, side * 0.1, -0.42, 0.05).rotation.z = side * 0.25;
+      const paddle = parts.ball(flipper, [0.3, 0.95, 0.5], HIDE_DARK, side * 0.1, -0.42, 0.05);
+      paddle.rotation.z = side * 0.25;
+      // The flippers wave, so they stay separate: melted in, a raised one would leave a dent behind.
+      skin.push(fin);
       this.flippers.push(flipper);
     }
     const sash = parts.ring(this.body, 1.98, 0.2, RED, 0, 0.05, 0.02);
@@ -73,36 +83,40 @@ export class Bongwell extends Creature<BongwellState, BongwellEvent> {
     sash.rotation.set(0.1, 0, 0.72);
     // The mayor's medal.
     parts.tube(this.body, 0.07, 0.42, 0.42, GOLD, -0.4, -0.3, 0.97).rotation.x = Math.PI / 2 - 0.15;
-    parts.ball(this.body, [0.2, 0.2, 0.08], "#fff1c4", -0.4, -0.3, 1.01);
+    parts.ball(this.body, [0.2, 0.2, 0.08], metal("#fff1c4"), -0.4, -0.3, 1.01);
 
     this.head = parts.node(this.body, 0, 1.02, 0.18);
-    parts.ball(this.head, [1.2, 1.05, 1.05], HIDE);
-    this.mouth = parts.ball(this.head, [0.3, 0.1, 0.12], DARK, 0, -0.34, 0.5);
+    skin.push(parts.ball(this.head, [1.2, 1.05, 1.05], HIDE));
+    this.mouth = parts.moving(parts.ball(this.head, [0.3, 0.1, 0.12], INK, 0, -0.34, 0.5));
     this.moustache = parts.node(this.head, 0, -0.1, 0.46);
+    const jowls: Mesh[] = [];
     for (const side of [-1, 1]) {
-      parts.ball(this.moustache, [0.5, 0.4, 0.4], MUZZLE, side * 0.2, 0, 0);
-      const curl = parts.rod(this.moustache, 0.075, 0.56, "#7a5548", side * 0.34, 0.07, 0.17);
+      jowls.push(parts.ball(this.moustache, [0.5, 0.4, 0.4], MUZZLE, side * 0.2, 0, 0));
+      const curl = parts.rod(this.moustache, 0.075, 0.56, WHISKER, side * 0.34, 0.07, 0.17);
       curl.rotation.z = Math.PI / 2 + side * 0.35;
-      parts.ball(this.moustache, [0.15, 0.15, 0.15], "#7a5548", side * 0.6, 0.2, 0.15);
-      parts.tube(this.head, 0.5, 0.15, 0.07, "#fffaf0", side * 0.2, -0.48, 0.52);
-      parts.ball(this.head, [0.21, 0.24, 0.1], "#fffdf7", side * 0.24, 0.2, 0.45);
-      parts.ball(this.head, [0.11, 0.13, 0.05], DARK, side * 0.225, 0.19, 0.5);
-      parts.ball(this.head, [0.04, 0.04, 0.02], "#ffffff", side * 0.225 + 0.025, 0.23, 0.522);
-      this.brows.push(parts.rod(this.head, 0.05, 0.32, "#7a5548", side * 0.25, 0.4, 0.46));
+      parts.ball(this.moustache, [0.15, 0.15, 0.15], WHISKER, side * 0.6, 0.2, 0.15);
+      parts.limb(this.head, -0.215, 0.035, 0.18, 0.072, TUSK, side * 0.2, -0.48, 0.52);
+      const look: EyeShape = { size: [0.21, 0.24, 0.1], pupil: [0.11, 0.13, 0.05], rest: [side * -0.015, -0.01, 0.05], glint: [0.04, 0.04, 0.02], shine: [0.025, 0.04, 0.022] };
+      this.eyes.add(this.head, look, side * 0.24, 0.2, 0.45, HIDE);
+      this.brows.push(parts.moving(parts.rod(this.head, 0.05, 0.32, WHISKER, side * 0.25, 0.4, 0.46)));
     }
-    parts.ball(this.head, [0.26, 0.18, 0.18], "#5f4038", 0, 0.07, 0.62);
+    parts.ball(this.head, [0.26, 0.18, 0.18], leather("#5f4038"), 0, 0.07, 0.62);
     parts.ring(this.head, 0.32, 0.035, GOLD, 0.24, 0.2, 0.52).rotation.x = Math.PI / 2;
     this.hat = parts.node(this.head, 0.06, 0.5, -0.02);
     parts.tube(this.hat, 0.07, 1.15, 1.15, NAVY, 0, 0, 0);
     parts.tube(this.hat, 0.62, 0.74, 0.66, NAVY, 0, 0.32, 0);
-    parts.tube(this.hat, 0.14, 0.7, 0.69, GOLD, 0, 0.11, 0);
+    parts.tube(this.hat, 0.14, 0.7, 0.69, HATBAND, 0, 0.11, 0);
 
-    this.boast = parts.ball(this.root, [3.5, 3.7, 3.5], "#ffd9f2", 0, 1.35, 0);
+    parts.melt([...skin], 0.16, 0.035);
+    parts.melt(jowls, 0.12);
+
+    this.boast = parts.moving(parts.ball(this.root, [3.5, 3.7, 3.5], plain("#ffd9f2"), 0, 1.35, 0));
     this.boast.visibility = 0.3;
     this.heldBall = makeBallMesh(scene);
     this.heldBall.parent = this.head;
     addCaster(this.heldBall);
     this.stars = parts.stars(this.head, 1.25, 0.6);
+    parts.finish();
     for (let i = 0; i < 3; i++) {
       const mesh = CreateTorus("noiseRing", { diameter: 2, thickness: 0.22, tessellation: 64 }, scene);
       mesh.material = matte(scene, "#ffcf5a", 0.6);
@@ -259,6 +273,13 @@ export class Bongwell extends Creature<BongwellState, BongwellEvent> {
     return null;
   }
 
+  protected watching(heroFace: Vector3): Watch {
+    const { state } = this.brain;
+    if (state === "juggle") return this.heldBall.getAbsolutePosition();
+    if (state === "seekBall") return this.ball?.node.position ?? "ahead";
+    return state === "waiting" || state === "strut" || state === "flustered" || state === "sorry" || state === "friendly" ? heroFace : "ahead";
+  }
+
   protected pose(dt: number): void {
     const { state } = this.brain;
     const k = damp(9, dt);
@@ -270,6 +291,7 @@ export class Bongwell extends Creature<BongwellState, BongwellEvent> {
     this.body.rotation.z = walk * 0.1 + (state === "dizzy" ? Math.sin(this.time * 5) * 0.15 : 0) + (singing ? Math.sin(this.time * 4) * 0.08 : 0);
     this.body.position.y = 1 + Math.abs(walk) * 0.08 + Math.sin(this.time * 2) * 0.02 - Math.max(0, this.sliding) * 0.1;
     this.head.rotation.x = lerp(this.head.rotation.x, singing ? -0.35 : state === "juggle" ? -0.6 : state === "sorry" ? 0.35 : -this.sliding * 0.9, k);
+    this.head.rotation.y = this.eyes.head;
     const wide = singing ? 3 + Math.sin(this.time * 9) : state === "ring" ? 4 : state === "offkey" ? 2 : 0.8;
     this.mouth.scaling.y = lerp(this.mouth.scaling.y, 0.1 * wide, damp(16, dt));
     this.moustache.rotation.z = Math.sin(this.time * (singing ? 12 : 2)) * 0.05;

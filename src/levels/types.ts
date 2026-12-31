@@ -46,6 +46,12 @@ export interface Spot {
   y?: number;
 }
 
+/** Where many feet have worn the grass away. Points are x and z. */
+export interface PathDef {
+  width: number;
+  points: readonly (readonly [x: number, z: number])[];
+}
+
 export interface HouseDef extends Spot {
   yaw: number;
   size: Vec3;
@@ -100,6 +106,8 @@ export interface LevelDef {
   /** Other places to arrive, by name. */
   entries?: Readonly<Record<string, { at: Vec3; yaw: number }>>;
   channels?: readonly ChannelDef[];
+  /** Only for looks. */
+  paths?: readonly PathDef[];
   houses?: readonly HouseDef[];
   tower?: Spot;
   /** The front of Bunting Fort, with tall banners. It faces +Z before turning. */

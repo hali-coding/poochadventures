@@ -1,14 +1,12 @@
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { CreateCapsule } from "@babylonjs/core/Meshes/Builders/capsuleBuilder";
-import { CreateLathe } from "@babylonjs/core/Meshes/Builders/latheBuilder";
-import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
-import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
+import { Eyes, type EyeShape, type Watch } from "../characters/eyes";
+import { Figure } from "../characters/figure";
+import { cloth, eye, EYE_WHITE, INK, plain, shell } from "../characters/look";
 import type { Physics } from "../engine/physics";
-import { matte } from "../engine/shapes";
 import { makeBallMesh, type LooseBall } from "../items/tennisBalls";
 import { makeTreat } from "../items/treats";
 import type { DifficultyRules } from "../rules/difficulty";
@@ -18,11 +16,10 @@ import type { Enemy, EnemyBubble, EnemyWorld } from "./enemy";
 import { GrabbitBrain, type GrabbitEvent } from "./grabbitBrain";
 import { Walker } from "./walker";
 
-const SHELL = "#ef7f5b";
-const SHELL_DARK = "#d4603f";
-const BELLY = "#fde3c0";
-const DENIM = "#5477b0";
-const DARK = "#33232e";
+const SHELL = shell("#ef7f5b");
+const SHELL_DARK = shell("#d4603f");
+const BELLY = shell("#fde3c0");
+const DENIM = cloth("#5477b0");
 
 /** A round, greedy crab in a bucket hat that is much too small. */
 export class Grabbit implements Enemy {
@@ -35,8 +32,14 @@ export class Grabbit implements Enemy {
   private readonly home: Vector3;
   private readonly push = new Vector3();
 
+  private readonly parts: Figure;
+  private readonly eyes: Eyes;
+  private readonly spot = new Vector3();
+  private watch: Watch = null;
   private readonly root: TransformNode;
   private readonly body: TransformNode;
+  /** What melts together into one shell. */
+  private readonly skin: Mesh[] = [];
   private readonly claws: TransformNode[] = [];
   private readonly legs: TransformNode[] = [];
   private readonly brows: Mesh[] = [];
@@ -57,31 +60,32 @@ export class Grabbit implements Enemy {
   private mood = 0;
 
   constructor(
-    private readonly scene: Scene,
+    scene: Scene,
     physics: Physics,
     readonly id: string,
     at: Vector3,
-    private readonly addCaster: (mesh: AbstractMesh) => void,
+    addCaster: (mesh: AbstractMesh) => void,
   ) {
     this.home = at.clone();
     this.brain = new GrabbitBrain({ x: at.x, z: at.z });
     this.walker = new Walker(physics, at, TUNING.grabbit.radius);
 
-    this.root = new TransformNode("grabbit", scene);
-    this.body = this.node("grabbitBody", this.root, 0, 0.46, 0);
-    this.ball("shell", this.body, [0.98, 0.7, 0.8], SHELL);
-    this.ball("belly", this.body, [0.76, 0.42, 0.62], BELLY, 0, -0.14, 0.12);
+    const parts = (this.parts = new Figure(scene, "grabbit", addCaster));
+    this.eyes = new Eyes(parts);
+    this.root = parts.node(null);
+    this.body = this.parts.node(this.root, 0, 0.46, 0);
+    this.skin.push(parts.ball(this.body, [0.98, 0.7, 0.8], SHELL), parts.ball(this.body, [0.76, 0.42, 0.62], BELLY, 0, -0.14, 0.12));
     for (const [x, y, z, d] of [[-0.26, 0.24, -0.16, 0.13], [0.3, 0.2, -0.12, 0.1], [0.05, 0.3, -0.2, 0.09]] as const) {
-      this.ball("spot", this.body, [d, d * 0.5, d], SHELL_DARK, x, y, z);
+      this.parts.ball(this.body, [d, d * 0.5, d], SHELL_DARK, x, y, z);
     }
     for (const side of [-1, 1]) this.buildSide(side);
     this.smile = this.mouth(false);
     this.frown = this.mouth(true);
-    this.hat = this.node("bucketHat", this.body, 0, 0.36, -0.04);
+    this.hat = this.parts.node(this.body, 0, 0.36, -0.04);
     this.buildHat();
 
-    this.sack = this.node("loot", this.body, 0, 0.16, -0.46);
-    this.ball("lootBag", this.sack, [0.42, 0.4, 0.34], "#cdb38a");
+    this.sack = this.parts.node(this.body, 0, 0.16, -0.46);
+    this.parts.ball(this.sack, [0.42, 0.4, 0.34], cloth("#cdb38a"));
     const poking = makeTreat(scene, addCaster);
     poking.parent = this.sack;
     poking.position.set(0.04, 0.24, 0);
@@ -92,96 +96,71 @@ export class Grabbit implements Enemy {
     this.heldBall.position.set(0, -0.06, 0.56);
     addCaster(this.heldBall);
 
-    this.stars = this.node("stars", this.root, 0, 1.35, 0);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      this.ball("star", this.stars, [0.12, 0.12, 0.12], "#f7d154", Math.sin(a) * 0.4, 0, Math.cos(a) * 0.4);
-    }
+    this.stars = parts.stars(this.root, 1.35, 0.4, 0.12);
+    parts.melt(this.skin, 0.07, 0.035);
+    parts.finish();
     this.draw(0.001, 1);
   }
 
-  private node(name: string, parent: TransformNode, x: number, y: number, z: number): TransformNode {
-    const n = new TransformNode(name, this.scene);
-    n.parent = parent;
-    n.position.set(x, y, z);
-    return n;
-  }
-
-  private add(mesh: Mesh, parent: TransformNode, hex: string, x = 0, y = 0, z = 0): Mesh {
-    mesh.parent = parent;
-    mesh.position.set(x, y, z);
-    mesh.material = matte(this.scene, hex, 0.06);
-    this.addCaster(mesh);
-    return mesh;
-  }
-
-  private ball(
-    name: string, parent: TransformNode, size: [number, number, number], hex: string, x = 0, y = 0, z = 0,
-  ): Mesh {
-    const m = this.add(CreateSphere(name, { diameter: 1, segments: 12 }, this.scene), parent, hex, x, y, z);
-    m.scaling.set(...size);
-    return m;
-  }
-
   private buildSide(side: number): void {
+    const { parts } = this;
     const x = side * 0.17;
-    const stalk = CreateCapsule("stalk", { radius: 0.045, height: 0.3, tessellation: 10 }, this.scene);
-    this.add(stalk, this.body, SHELL, x * 1.15, 0.36, 0.2);
-    this.ball("eye", this.body, [0.23, 0.25, 0.2], "#fffdf7", x * 1.25, 0.54, 0.22);
-    this.ball("pupil", this.body, [0.115, 0.14, 0.06], DARK, x * 1.17, 0.54, 0.307);
-    this.ball("glint", this.body, [0.04, 0.045, 0.02], "#ffffff", x * 1.17 + 0.025, 0.58, 0.336);
-    const lid = CreateSphere("grabbitLid", { diameter: 1, segments: 12, slice: 0.5 }, this.scene);
-    this.add(lid, this.body, SHELL_DARK, x * 1.25, 0.54, 0.22).scaling.set(0.25, 0.27, 0.23);
-    this.lids.push(lid);
-    const brow = CreateCapsule("brow", { radius: 0.028, height: 0.22, tessellation: 8 }, this.scene);
-    this.add(brow, this.body, DARK, x * 1.2, 0.7, 0.28);
-    this.brows.push(brow);
-    this.cheeks.push(this.ball("blush", this.body, [0.15, 0.09, 0.05], "#f9a19a", side * 0.31, 0.02, 0.345));
+    this.skin.push(parts.limb(this.body, 0.2, 0.05, 0.5, 0.042, SHELL, x * 1.15, 0, 0.2));
+    const look: EyeShape = { size: [0.23, 0.25, 0.2], pupil: [0.115, 0.14, 0.06], rest: [x * -0.08, 0, 0.087], glint: [0.04, 0.045, 0.02], shine: [0.025, 0.04, 0.029] };
+    this.eyes.add(this.body, look, x * 1.25, 0.54, 0.22);
+    this.lids.push(parts.moving(parts.dome(this.body, [0.25, 0.28, 0.275], SHELL_DARK, x * 1.25, 0.54, 0.22)));
+    this.brows.push(parts.moving(parts.rod(this.body, 0.028, 0.22, INK, x * 1.2, 0.7, 0.28)));
+    this.cheeks.push(parts.moving(parts.ball(this.body, [0.15, 0.09, 0.05], shell("#f9a19a"), side * 0.31, 0.02, 0.345)));
 
-    this.tears.push(this.ball("tear", this.body, [0.07, 0.1, 0.06], "#8fd0f0", x * 1.35, 0.42, 0.32));
+    this.tears.push(parts.moving(parts.ball(this.body, [0.07, 0.1, 0.06], eye("#8fd0f0"), x * 1.35, 0.42, 0.32)));
 
-    const claw = this.node("claw", this.body, side * 0.46, -0.02, 0.16);
-    const arm = CreateCapsule("clawArm", { radius: 0.055, height: 0.3, tessellation: 10 }, this.scene);
-    this.add(arm, claw, SHELL_DARK, side * 0.06, 0.02, 0.07).rotation.set(1, 0, side * -0.5);
-    this.ball("clawPalm", claw, [0.3, 0.26, 0.32], SHELL, side * 0.12, 0.07, 0.24);
-    this.ball("clawTop", claw, [0.17, 0.13, 0.26], SHELL, side * 0.17, 0.14, 0.42).rotation.x = -0.35;
-    this.ball("clawThumb", claw, [0.12, 0.1, 0.2], SHELL_DARK, side * 0.05, 0.02, 0.41).rotation.x = 0.3;
+    const claw = this.parts.node(this.body, side * 0.46, -0.02, 0.16);
+    const arm = parts.rod(claw, 0.055, 0.3, SHELL_DARK, side * 0.06, 0.02, 0.07);
+    arm.rotation.set(1, 0, side * -0.5);
+    const palm = parts.ball(claw, [0.3, 0.26, 0.32], SHELL, side * 0.12, 0.07, 0.24);
+    const top = parts.ball(claw, [0.17, 0.13, 0.26], SHELL, side * 0.17, 0.14, 0.42);
+    top.rotation.x = -0.35;
+    const thumb = parts.ball(claw, [0.12, 0.1, 0.2], SHELL_DARK, side * 0.05, 0.02, 0.41);
+    thumb.rotation.x = 0.3;
+    parts.melt([arm, palm, top, thumb], 0.035);
     this.claws.push(claw);
 
     for (let i = 0; i < 3; i++) {
-      const leg = this.node("crabLeg", this.body, side * 0.32, -0.2, 0.14 - i * 0.17);
-      const upper = CreateCapsule("crabThigh", { radius: 0.048, height: 0.27, tessellation: 8 }, this.scene);
-      this.add(upper, leg, SHELL_DARK, side * 0.1, -0.02, 0).rotation.z = side * 1.15;
-      const foot = CreateCapsule("crabFoot", { radiusTop: 0.045, radiusBottom: 0.026, radius: 0.04, height: 0.25, tessellation: 8 }, this.scene);
-      this.add(foot, leg, SHELL_DARK, side * 0.22, -0.14, 0).rotation.z = side * 0.22;
+      const leg = this.parts.node(this.body, side * 0.32, -0.2, 0.14 - i * 0.17);
+      const upper = parts.rod(leg, 0.048, 0.27, SHELL_DARK, side * 0.1, -0.02, 0);
+      upper.rotation.z = side * 1.15;
+      const foot = parts.limb(leg, -0.099, 0.026, 0.08, 0.045, SHELL_DARK, side * 0.22, -0.14, 0);
+      foot.rotation.z = side * 0.22;
+      parts.melt([upper, foot], 0.03);
       this.legs.push(leg);
     }
   }
 
   /** A curved line; the frown also gets one greedy tooth. */
   private mouth(frown: boolean): Mesh {
-    const arc = CreateTorus("mouth", { diameter: 0.26, thickness: 0.035, tessellation: 24 }, this.scene);
     // Keep only half the ring by sinking the rest into the shell.
-    this.add(arc, this.body, DARK, 0, frown ? 0.0 : 0.09, 0.375);
+    const arc = this.parts.moving(this.parts.ring(this.body, 0.26, 0.035, INK, 0, frown ? 0.0 : 0.09, 0.375));
     arc.rotation.x = frown ? Math.PI / 2 + 0.75 : Math.PI / 2 - 0.75;
     if (frown) {
-      this.tooth = this.ball("tooth", this.body, [0.07, 0.09, 0.04], "#fffdf7", 0.05, 0.05, 0.41);
+      this.tooth = this.parts.moving(this.parts.ball(this.body, [0.07, 0.09, 0.04], EYE_WHITE, 0.05, 0.05, 0.41));
       this.tooth.setParent(arc);
     }
     return arc;
   }
 
   private buildHat(): void {
-    const profile: [number, number][] = [[0.27, -0.05], [0.17, 0.03], [0.155, 0.03], [0.13, 0.2], [0.11, 0.22], [0, 0.22]];
-    const shape = profile.map(([r, y]) => new Vector3(r, y, 0));
-    this.add(CreateLathe("hatMesh", { shape, tessellation: 22, sideOrientation: Mesh.DOUBLESIDE }, this.scene), this.hat, DENIM);
-    this.add(CreateTorus("hatBand", { diameter: 0.31, thickness: 0.03, tessellation: 22 }, this.scene), this.hat, "#f3efe2", 0, 0.05, 0);
-    const daisy = this.node("daisy", this.hat, 0.1, 0.12, 0.13);
+    this.parts.lathe(
+      this.hat,
+      [[0.27, -0.05], [0.225, -0.015], [0.18, 0.02], [0.158, 0.045], [0.146, 0.12], [0.132, 0.19], [0.112, 0.216], [0.06, 0.222], [0, 0.222]],
+      DENIM,
+    );
+    this.parts.ring(this.hat, 0.31, 0.03, cloth("#f3efe2"), 0, 0.05, 0);
+    const daisy = this.parts.node(this.hat, 0.1, 0.12, 0.13);
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
-      this.ball("petal", daisy, [0.065, 0.065, 0.025], "#fffaf0", Math.sin(a) * 0.05, Math.cos(a) * 0.05, 0);
+      this.parts.ball(daisy, [0.065, 0.065, 0.025], plain("#fffaf0"), Math.sin(a) * 0.05, Math.cos(a) * 0.05, 0);
     }
-    this.ball("daisyEye", daisy, [0.055, 0.055, 0.04], "#f0c04f", 0, 0, 0.012);
+    this.parts.ball(daisy, [0.055, 0.055, 0.04], plain("#f0c04f"), 0, 0, 0.012);
   }
 
   get active(): boolean {
@@ -217,6 +196,16 @@ export class Grabbit implements Enemy {
     this.move(dt, world.hero.feet, world.heroAwake, ball);
     for (const event of this.brain.takeEvents()) this.react(event, world, ball);
     if (this.brain.state === "lunge") this.resolveLunge(world);
+    this.watch = this.watching(world.hero.face, ball);
+    if (this.watch instanceof Vector3) this.watch = this.spot.copyFrom(this.watch);
+  }
+
+  /** What it has its eyes on. Only for looks. */
+  private watching(heroFace: Vector3, ball: LooseBall | null): Watch {
+    const { state } = this.brain;
+    if (state === "hugBall") return this.heldBall.getAbsolutePosition();
+    if (state === "seekBall") return ball?.node.position ?? "ahead";
+    return state === "flee" || state === "stunned" || state === "dizzy" ? "ahead" : heroFace;
   }
 
   private react(event: GrabbitEvent, world: EnemyWorld, ball: LooseBall | null): void {
@@ -370,6 +359,7 @@ export class Grabbit implements Enemy {
     const sq = clamp(this.squash, -0.4, 0.35);
     this.root.scaling.set(1 - sq * 0.5, 1 + sq, 1 - sq * 0.5);
 
+    this.eyes.update(dt, { x: p.x, y: p.y + 1, z: p.z }, this.root.rotation.y, this.watch);
     const sad = state === "sad";
     const drooping = sad || state === "sorry";
     const friendly = state === "friendly" || drooping;

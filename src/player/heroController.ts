@@ -50,6 +50,8 @@ export class HeroController {
   readonly velocity = new Vector3();
   /** Feet position now and one step ago, for smooth drawing in between. */
   readonly feet = new Vector3();
+  /** About where the eyes are, for others to look at. */
+  static readonly FACE_HEIGHT = 1.2;
   readonly previousFeet = new Vector3();
   yaw = 0;
   previousYaw = 0;
@@ -96,6 +98,10 @@ export class HeroController {
 
   get speed(): number {
     return Math.hypot(this.velocity.x, this.velocity.z);
+  }
+
+  get face(): Vector3 {
+    return this.feet.add(new Vector3(0, HeroController.FACE_HEIGHT, 0));
   }
 
   placeAt(feet: Vector3, yaw: number): void {
