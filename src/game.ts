@@ -8,6 +8,7 @@ import { saltwick } from "./levels/saltwick";
 import type { LevelDef, LevelId } from "./levels/types";
 import { parseSave, Progress } from "./rules/progress";
 import { parseSettings } from "./rules/settings";
+import { mayLower, SlowWatch } from "./rules/slowWatch";
 import { Session } from "./session";
 import { Hud } from "./ui/hud";
 
@@ -42,6 +43,7 @@ export class Game {
   private readonly hud: Hud;
   private readonly engine: Engine;
   private readonly tipsShown = new Set<string>();
+  private readonly slowWatch = new SlowWatch();
   private progress = new Progress();
   private session: Session | null = null;
   /** The practice paddock is for trying things out, so it never touches the save. */
@@ -116,6 +118,7 @@ export class Game {
     );
     this.session = session;
     await session.build();
+    this.slowWatch.reset();
     this.ready = true;
   }
 
@@ -170,10 +173,18 @@ export class Game {
     this.session?.applySettings();
   }
 
+  private lowerGraphics(): void {
+    this.settings.graphics = "low";
+    this.applySettings();
+    this.hud.showGraphics("low");
+    this.hud.toast("The game was running slowly, so graphics are now Low. You can change this in the pause menu.", 8);
+  }
+
   private resume(): void {
     if (!this.ready) return;
     this.sfx.unlock();
     this.input.clear();
+    this.slowWatch.reset();
     this.playing = true;
     this.hud.hidePanel();
     this.input.capturePointer();
@@ -219,6 +230,7 @@ export class Game {
       return;
     }
     session.tick(dt);
+    if (mayLower(this.settings) && this.slowWatch.frame(this.engine.getDeltaTime() / 1000)) this.lowerGraphics();
     if (this.showFps) this.hud.setFps(session.debugText);
   }
 

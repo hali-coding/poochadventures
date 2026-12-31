@@ -4,6 +4,7 @@ import { JumpTimer } from "../../src/rules/jumpTimer";
 import { nextTarget, pickTarget } from "../../src/rules/lockOn";
 import { approachAngle, wrapAngle } from "../../src/rules/math";
 import { DEFAULT_SETTINGS, parseSettings } from "../../src/rules/settings";
+import { mayLower, SlowWatch } from "../../src/rules/slowWatch";
 import { Stamina } from "../../src/rules/stamina";
 import { TUNING } from "../../src/rules/tuning";
 import { groundHeight } from "../../src/world/terrain";
@@ -131,6 +132,57 @@ describe("settings", () => {
     expect(parseSettings("{oops")).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings('{"cameraSpeed":99,"invertY":"yes"}')).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings('{"dashToggle":true}').dashToggle).toBe(true);
+  });
+  it("keeps the graphics choice, and gives High to settings saved before there was one", () => {
+    expect(parseSettings('{"graphics":"low"}').graphics).toBe("low");
+    expect(parseSettings('{"graphics":"high"}').graphics).toBe("high");
+    expect(parseSettings('{"graphics":"ultra"}').graphics).toBe("high");
+    const old = '{"difficulty":"adventurous","dashToggle":true,"invertY":true,"reduceMotion":true,"sound":false,"cameraSpeed":1.4}';
+    expect(parseSettings(old)).toEqual({ ...JSON.parse(old), graphics: "high", graphicsChosen: false });
+  });
+  it("remembers whether the player chose the graphics", () => {
+    expect(parseSettings('{"graphics":"high","graphicsChosen":true}').graphicsChosen).toBe(true);
+    expect(parseSettings('{"graphics":"high","graphicsChosen":"yes"}').graphicsChosen).toBe(false);
+  });
+});
+
+describe("slow watch", () => {
+  /** Plays for some seconds at a steady speed. Returns true if the watch ever asked for Low. */
+  const play = (watch: SlowWatch, fps: number, seconds: number): boolean => {
+    let asked = false;
+    for (let i = 0; i < fps * seconds; i++) asked = watch.frame(1 / fps) || asked;
+    return asked;
+  };
+
+  it("asks for Low after several slow seconds, but not at once", () => {
+    for (const fps of [10, 30, 44, 50]) {
+      const watch = new SlowWatch();
+      expect(play(watch, fps, 7), `${fps} fps, early`).toBe(false);
+      expect(play(watch, fps, 5), `${fps} fps`).toBe(true);
+    }
+  });
+  it("is happy with 60 frames a second, more, or slightly fewer", () => {
+    for (const fps of [56, 60, 144]) expect(play(new SlowWatch(), fps, 120)).toBe(false);
+  });
+  it("ignores brief stutters, however many", () => {
+    const watch = new SlowWatch();
+    for (let i = 0; i < 40; i++) {
+      expect(play(watch, 20, 2)).toBe(false);
+      expect(play(watch, 60, 4)).toBe(false);
+    }
+  });
+  it("ignores breaks and starts afresh after a menu", () => {
+    const watch = new SlowWatch();
+    for (let i = 0; i < 50; i++) expect(watch.frame(2)).toBe(false);
+    for (let i = 0; i < 10; i++) {
+      expect(play(watch, 30, 7)).toBe(false);
+      watch.reset();
+    }
+  });
+  it("never overrides the player, and has nothing to lower from Low", () => {
+    expect(mayLower(DEFAULT_SETTINGS)).toBe(true);
+    expect(mayLower({ ...DEFAULT_SETTINGS, graphicsChosen: true })).toBe(false);
+    expect(mayLower({ ...DEFAULT_SETTINGS, graphics: "low" })).toBe(false);
   });
 });
 

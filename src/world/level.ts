@@ -1,3 +1,4 @@
+import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -162,6 +163,8 @@ function buildDepths(scene: Scene): void {
   const material = matte(scene, "#8f7bb5", 1);
   material.disableLighting = true; // The same colour as the sky, so it has no visible edge.
   material.fogEnabled = false;
+  // Left out of the colour grading, which the sky behind it does not get.
+  material.imageProcessingConfiguration = new ImageProcessingConfiguration();
   depths.material = material;
 }
 

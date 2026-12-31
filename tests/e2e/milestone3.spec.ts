@@ -420,5 +420,7 @@ test("Saltwick holds 60 frames a second at 1080p", async ({ page }) => {
   await page.getByRole("button", { name: "Play" }).click();
   await page.keyboard.down("KeyW");
   await page.waitForTimeout(3000);
-  expect((await state(page)).fps).toBeGreaterThan(57);
+  const { fps, graphics } = await state(page);
+  expect(graphics).toBe("high");
+  expect(fps).toBeGreaterThan(57);
 });

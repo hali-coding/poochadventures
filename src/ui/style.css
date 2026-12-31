@@ -57,6 +57,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #fdebd0; }
 .panel button:focus, .panel :focus-visible { outline: 4px solid var(--gold); outline-offset: 2px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.55rem 0; cursor: pointer; }
 .row input[type="checkbox"] { width: 1.6rem; height: 1.6rem; accent-color: var(--teal); flex: none; }
+.row select { width: 11rem; padding: 0.35rem 0.6rem; border: 3px solid #d9c6b4; border-radius: 0.8rem; background: #fff; color: inherit; font: inherit; cursor: pointer; }
 .row input[type="range"] { width: 11rem; accent-color: var(--teal); }
 .settings { margin-bottom: 1.1rem; }
 

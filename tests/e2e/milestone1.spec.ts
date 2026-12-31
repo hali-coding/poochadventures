@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { advance, failOnProblems, open, state, teleport } from "./helpers";
+import { expect, test, type Page } from "@playwright/test";
+import { advance, failOnProblems, nextFrame, open, state, teleport } from "./helpers";
 
 failOnProblems();
 
@@ -372,6 +372,59 @@ test("plays with a gamepad", async ({ page }) => {
   await expect(page.getByText("Right trigger")).toBeVisible();
 });
 
+test("graphics can be changed while playing, and the choice is kept", async ({ page }) => {
+  await page.goto("/?debug&level=arena");
+  await page.waitForFunction(() => window.__game?.ready());
+  await page.getByRole("button", { name: "Play" }).click();
+  const graphics = page.getByLabel("Graphics");
+  for (const choice of ["low", "high", "low"]) {
+    await page.keyboard.press("KeyP");
+    await graphics.selectOption(choice);
+    await nextFrame(page);
+    await page.getByRole("button", { name: "Keep playing" }).click();
+    await nextFrame(page);
+  }
+  await page.reload();
+  await page.waitForFunction(() => window.__game?.ready());
+  await page.getByRole("button", { name: "Play" }).click();
+  await page.keyboard.press("KeyP");
+  await expect(graphics).toHaveValue("low");
+});
+
+test.describe("on a slow computer", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  /** Shows a frame only every 50 ms, so about 20 a second. */
+  const slowDown = (page: Page) =>
+    page.addInitScript(() => {
+      const next = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (draw) => window.setTimeout(() => next(draw), 50);
+    });
+  const start = async (page: Page) => {
+    await page.goto("/?debug&level=arena");
+    await page.waitForFunction(() => window.__game?.ready());
+    await page.getByRole("button", { name: "Play" }).click();
+  };
+  const graphics = (page: Page) => page.evaluate(() => window.__game!.state().graphics);
+
+  test("the game lowers the graphics once, says so, and leaves the player's own choice alone", async ({ page }) => {
+    test.setTimeout(60_000);
+    await slowDown(page);
+    await start(page);
+    expect(await graphics(page)).toBe("high");
+    await expect(page.getByText("graphics are now Low")).toBeVisible({ timeout: 25_000 });
+    expect(await graphics(page)).toBe("low");
+
+    await page.keyboard.press("KeyP");
+    await expect(page.getByLabel("Graphics")).toHaveValue("low");
+    await page.getByLabel("Graphics").selectOption("high");
+    await page.reload();
+    await start(page);
+    await page.waitForTimeout(12_000);
+    expect(await graphics(page)).toBe("high");
+  });
+});
+
 test("holds 60 frames a second at 1080p", async ({ page }) => {
   test.skip(!!process.env.CI, "needs a graphics card");
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -380,5 +433,7 @@ test("holds 60 frames a second at 1080p", async ({ page }) => {
   await page.getByRole("button", { name: "Play" }).click();
   await page.keyboard.down("KeyW");
   await page.waitForTimeout(3000);
-  expect((await state(page)).fps).toBeGreaterThan(57);
+  const { fps, graphics } = await state(page);
+  expect(graphics).toBe("high");
+  expect(fps).toBeGreaterThan(57);
 });

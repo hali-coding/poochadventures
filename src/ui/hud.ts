@@ -1,6 +1,6 @@
 import type { Device } from "../input/input";
 import type { Difficulty } from "../rules/difficulty";
-import type { Settings } from "../rules/settings";
+import type { Graphics, Settings } from "../rules/settings";
 import type { StaminaState } from "../rules/stamina";
 
 export interface ScreenPoint {
@@ -114,6 +114,7 @@ export class Hud {
   private reopen: () => void = () => {};
   /** Set only while asking whether to start over. */
   private goBack: (() => void) | null = null;
+  private readonly graphics = el("select");
   private readonly play = el("button");
   private hintDevice: Device | null = null;
 
@@ -208,6 +209,19 @@ export class Hud {
       row.append(box);
       this.more.append(row);
     }
+    const graphics = el("label", "row", "Graphics");
+    const select = this.graphics;
+    select.name = "graphics";
+    const choices: [Graphics, string][] = [["high", "High"], ["low", "Low (faster)"]];
+    select.append(...choices.map(([value, name]) => new Option(name, value)));
+    select.value = settings.graphics;
+    select.addEventListener("change", () => {
+      settings.graphics = select.value as Graphics;
+      settings.graphicsChosen = true;
+      this.onSettings();
+    });
+    graphics.append(select);
+    this.more.append(graphics);
     const row = el("label", "row", "Camera speed");
     const slider = el("input");
     slider.type = "range";
@@ -221,6 +235,11 @@ export class Hud {
     });
     row.append(slider);
     this.more.append(row);
+  }
+
+  /** Shows a change that the game made by itself. */
+  showGraphics(graphics: Graphics): void {
+    this.graphics.value = graphics;
   }
 
   showLoading(): void {
